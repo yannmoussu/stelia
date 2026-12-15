@@ -56,6 +56,9 @@ async function withResponse<T>(path: string, options: RequestOptions, consume: (
 async function throwResponseError(response: Response): Promise<never> {
   const body: unknown = await response.json().catch(() => null);
   const result = ErrorResponseSchema.safeParse(body);
+  if (result.success && result.data.error.code === 'ACCOUNT_CHANGED') {
+    window.dispatchEvent(new Event('stelia:account-changed'));
+  }
   throw new ApiError(result.success ? result.data.error.message : `La requête a échoué (${response.status}).`, response.status, result.success ? result.data.error.code : undefined);
 }
 export async function request<T>(path: string, schema: ZodType<T>, options: RequestOptions = {}): Promise<T> {

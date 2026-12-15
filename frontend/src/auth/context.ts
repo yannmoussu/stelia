@@ -3,6 +3,7 @@ import type { Session } from '@stelia/contracts';
 
 export interface AuthState {
   session: Session | null;
+  locked: boolean;
   loading: boolean;
   error: string | null;
   retry: () => void;
