@@ -59,12 +59,23 @@ export const AudioImport = forwardRef<RecorderHandle,Props>(function AudioImport
       const tracks=stream.getTracks();
       op.release=()=>tracks.forEach(t=>t.stop());
       const audio=new AudioContext({sampleRate:16000});
-      op.release=()=>{tracks.forEach(t=>t.stop());void audio.close();};
-      await audio.audioWorklet.addModule('/pcm.js');
+      let processor: AudioWorkletNode | undefined;
+      op.release=()=>{
+        if (processor) {
+          processor.port.onmessage=null;
+          processor.port.close();
+          processor.disconnect();
+        }
+        tracks.forEach(t=>{ t.onended=null; t.stop(); });
+        void audio.close().catch(()=>undefined);
+      };
+      tracks.forEach(t=>{ t.onended=op.stop; });
+      await Promise.race([audio.audioWorklet.addModule('/pcm.js'), stopped]);
       if(!current() || stopRequested) return;
       const samples=new Float32Array(maxSamples);
       let count=0;
       const node=new AudioWorkletNode(audio,'dictation',{channelCount:1,channelCountMode:'explicit'});
+      processor=node;
       node.port.onmessage=({data}:{data:Float32Array})=>{
         if (!current() || stopRequested) return;
         const chunk=data.subarray(0,maxSamples-count);
@@ -74,11 +85,11 @@ export const AudioImport = forwardRef<RecorderHandle,Props>(function AudioImport
         if(count>=maxSamples) op.stop();
       };
       audio.createMediaStreamSource(stream).connect(node).connect(audio.destination);
-      tracks.forEach(t=>{ t.onended=op.stop; });
-      await audio.resume();
-      if(!current()) return;
+      await Promise.race([audio.resume(),stopped]);
+      if(!current() || stopRequested) return;
       setPhase('recording');
       await stopped;
+      if (!current()) return;
       if (!count) throw new Error('Aucun son capturé.');
       return encode(samples.subarray(0,count));
     };
