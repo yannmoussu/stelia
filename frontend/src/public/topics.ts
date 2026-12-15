@@ -1,7 +1,5 @@
-import { z } from 'zod';
-
-export const topicSchema = z.enum(['billing', 'incident', 'account', 'export', 'speech', 'other']);
-export type Topic = z.infer<typeof topicSchema>;
+import type { SupportTopic as Topic } from '@stelia/contracts';
+export { SupportTopicSchema as topicSchema, type SupportTopic as Topic } from '@stelia/contracts';
 export const labels: Record<Topic, string> = {
   account: 'Accès au compte', speech: 'Dictée et IA', export: 'Export du bilan',
   billing: 'Facturation', incident: 'Incident ou confidentialité', other: 'Autre demande',

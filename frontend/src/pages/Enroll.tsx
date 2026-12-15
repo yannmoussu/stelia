@@ -1,13 +1,11 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { UserSchema } from '@stelia/contracts';
-import { z } from 'zod';
+import { EnrollmentSchema } from '@stelia/contracts';
 import { useAuth } from '../auth/context';
 import { useCapabilities } from '../features/capabilities';
 import { errorMessage, request } from '../services/http';
 import { IdentityCard } from './IdentityCard';
 
-const credentials = z.object({ user: UserSchema, recoveryCode: z.string().min(1) });
 export default function Enroll({ recover = false }: { recover?: boolean }) {
   const { session } = useAuth();
   const { registration } = useCapabilities();
@@ -33,7 +31,7 @@ export default function Enroll({ recover = false }: { recover?: boolean }) {
     fields.delete('repeat');
     setError(''); setBusy(true);
     try {
-      const result = await request(recover ? '/auth/recover' : '/auth/register', credentials, {
+      const result = await request(recover ? '/auth/recover' : '/auth/register', EnrollmentSchema, {
         method: 'POST', body: JSON.stringify(Object.fromEntries(fields)),
       });
       form.reset();

@@ -6,7 +6,7 @@ import { errorMessage, request } from '../services/http';
 import { measure } from '../features/measure';
 import { labels, topicSchema, type Topic } from './topics';
 
-const tickets = z.array(z.object({ id: z.uuid(), topic: topicSchema, opened: z.string(), response: z.string().nullable(), closed: z.string().nullable() }));
+import { SupportHistorySchema as tickets } from '@stelia/contracts';
 export function SupportRequests() {
   const { session } = useAuth();
   const owner = session!.user.id;

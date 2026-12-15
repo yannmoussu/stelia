@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import { LoginSchema } from '@stelia/contracts';
+import { LoginSchema, RegisterSchema, RecoverSchema, type Capabilities } from '@stelia/contracts';
 import { z } from 'zod';
 import type Stripe from 'stripe';
 import { Accounts } from '../auth/accounts.js';
@@ -99,21 +99,19 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
     await configureCors(app, origins);
     await app.register(healthRoutes, { checkStorage: () => storage.checkWritable() });
-    app.get('/api/capabilities', () => ({
+    app.get('/api/capabilities', (): Capabilities => ({
       ai: features.ai, speech: features.speech, serverSpeech: features.serverSpeech,
       priceCents: features.priceCents, monthlyGenerations, monthlyMinutes, registration, billing: !!stripe, pilot,
     }));
-    const registerSchema = LoginSchema.extend({ password: z.string().min(12).max(1024) });
-    const recoverySchema = registerSchema.extend({ recoveryCode: z.string().trim().min(1).max(128) });
     app.post('/api/auth/register', async (request, reply) => {
       if (!registration) throw new AppError(403, 'REGISTRATION_CLOSED', 'Les inscriptions sont fermées.');
-      const { username, password } = registerSchema.parse(request.body);
+      const { username, password } = RegisterSchema.parse(request.body);
       const result = await auth.register(username, password, request.ip);
       reply.code(201).header('Set-Cookie', auth.cookie(result.token));
       return { user: result.user, recoveryCode: result.recoveryCode };
     });
     app.post('/api/auth/recover', async (request, reply) => {
-      const { username, recoveryCode, password } = recoverySchema.parse(request.body);
+      const { username, recoveryCode, password } = RecoverSchema.parse(request.body);
       const result = await auth.recover(username, recoveryCode, password, request.ip);
       reply.header('Set-Cookie', auth.cookie(result.token));
       return { user: result.user, recoveryCode: result.recoveryCode };

@@ -3,17 +3,9 @@ import { z } from 'zod';
 import type { Capabilities } from '../features/capabilities';
 import { request } from '../services/http';
 
-const quota = z.object({ used: z.int().nonnegative(), limit: z.int().nonnegative() });
-const schema = z.object({
-  mode: z.enum(['pilot', 'stripe', 'disabled']),
-  status: z.enum(['active', 'past_due', 'inactive', 'canceled']),
-  canGenerate: z.boolean(), canTranscribe: z.boolean(), testMode: z.boolean(),
-  canCheckout: z.boolean(), canManage: z.boolean(), cancelAtPeriodEnd: z.boolean(),
-  renewsAt: z.iso.datetime().nullable(), resetsAt: z.iso.datetime(),
-  generations: quota, minutes: quota,
-});
+import { BillingSchema as schema, type Billing } from '@stelia/contracts';
+export type { Billing } from '@stelia/contracts';
 
-export type Billing = z.infer<typeof schema>;
 export type BillingAction = 'checkout' | 'portal';
 export interface BillingState {
   bill: Billing | null;

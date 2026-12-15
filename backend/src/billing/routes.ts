@@ -1,3 +1,4 @@
+import type { Billing } from '@stelia/contracts';
 import type { FastifyInstance } from 'fastify';
 import { AppError } from '../api/errors.js';
 import type { AuthService } from '../auth/auth.service.js';
@@ -18,7 +19,7 @@ export function registerBilling(
   stripe: StripeSubscriptions | undefined, pilot: boolean, now: () => number, hasPaidService: boolean,
 ) {
   const checkoutEnabled = stripe?.testMode || hasPaidService;
-  app.get('/api/billing', (request) => {
+  app.get('/api/billing', (request): Billing => {
     const { id } = auth.expectedUser(request, false);
     const { active, generations, seconds, minutes, resetsAt } = budget.summary(id);
     const state = stripe?.state(id, now());

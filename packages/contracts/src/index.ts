@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export * from './platform.js';
 
 export const MEDICAL_SCHEMA_VERSION = '1.0' as const;
 export const MAX_TRANSCRIPT_LENGTH = 100_000;
@@ -131,6 +132,9 @@ export const ReviewInputSchema = z.discriminatedUnion('source', [
 export const LoginSchema = z.strictObject({ username: z.string().trim().min(1).max(120), password: z.string().min(1).max(1_024) });
 export const UserSchema = z.strictObject({ id: z.uuid(), username: z.string().min(1).max(120) });
 export const SessionSchema = z.strictObject({ user: UserSchema });
+export const RegisterSchema = LoginSchema.extend({ password: z.string().min(12).max(1024) });
+export const RecoverSchema = RegisterSchema.extend({ recoveryCode: z.string().trim().min(1).max(128) });
+export const EnrollmentSchema = SessionSchema.extend({ recoveryCode: z.string().min(1).max(128) });
 export const ErrorResponseSchema = z.strictObject({ error: z.strictObject({ code: z.string(), message: z.string(), details: z.unknown().optional() }) });
 
 export type Patient = z.infer<typeof PatientSchema>;

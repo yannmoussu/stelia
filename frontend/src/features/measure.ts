@@ -1,11 +1,8 @@
-import { z } from 'zod';
-import { SessionSchema } from '@stelia/contracts';
+import { SessionSchema, ServiceStatusSchema, type PilotEvent } from '@stelia/contracts';
 import { request, requestWithoutResponse } from '../services/http';
 
-const service = z.object({ available: z.boolean(), metrics: z.boolean() });
 const options = { timeoutMs: 4000, referrerPolicy: 'no-referrer' } as const;
-export const serviceStatus = () => request('/service', service, options);
-type PilotEvent = 'start' | 'correction' | 'first_export' | 'export' | 'checkout' | 'help' | 'resolved' | 'unresolved';
+export const serviceStatus = () => request('/service', ServiceStatusSchema, options);
 let enabled: Promise<boolean> | undefined;
 function metricsEnabled() {
   enabled ??= serviceStatus().then(result => result.metrics).catch(() => false);

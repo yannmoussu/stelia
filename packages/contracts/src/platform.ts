@@ -1,0 +1,35 @@
+import { z } from 'zod';
+
+export const CapabilitiesSchema = z.strictObject({
+  ai: z.boolean(), speech: z.boolean(), serverSpeech: z.boolean(),
+  priceCents: z.number().int().positive(),
+  monthlyGenerations: z.number().int().nonnegative(),
+  monthlyMinutes: z.number().int().nonnegative(),
+  registration: z.boolean(), billing: z.boolean(), pilot: z.boolean(),
+});
+
+const quota = z.strictObject({ used: z.int().nonnegative(), limit: z.int().nonnegative() });
+export const BillingSchema = z.strictObject({
+  mode: z.enum(['pilot', 'stripe', 'disabled']),
+  status: z.enum(['active', 'past_due', 'inactive', 'canceled']),
+  canGenerate: z.boolean(), canTranscribe: z.boolean(), testMode: z.boolean(),
+  canCheckout: z.boolean(), canManage: z.boolean(), cancelAtPeriodEnd: z.boolean(),
+  renewsAt: z.iso.datetime().nullable(), resetsAt: z.iso.datetime(),
+  generations: quota, minutes: quota,
+});
+
+export const SupportTopicSchema = z.enum(['billing','incident','account','export','speech','other']);
+export const SupportRequestSchema = z.strictObject({ topic: SupportTopicSchema });
+export const SupportHistorySchema = z.array(SupportRequestSchema.extend({
+  id: z.uuid(), opened: z.iso.datetime(), response: z.string().max(1000).nullable(), closed: z.iso.datetime().nullable(),
+}));
+export const ServiceStatusSchema = z.strictObject({ available: z.boolean(), metrics:z.boolean() });
+export const PilotMetricSchema = z.strictObject({
+  event: z.enum(['start','export','first_export','correction','help','resolved','unresolved','checkout']),
+  seconds: z.number().int().min(0).max(86400).optional(),
+});
+
+export type Billing = z.infer<typeof BillingSchema>;
+export type Capabilities = z.infer<typeof CapabilitiesSchema>;
+export type PilotEvent = z.infer<typeof PilotMetricSchema>['event'];
+export type SupportTopic = z.infer<typeof SupportTopicSchema>;
