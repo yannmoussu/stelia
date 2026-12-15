@@ -1,18 +1,64 @@
 @import "tailwindcss";
-
+@import "@fontsource-variable/manrope";
 @theme {
-  --color-brand-blue: #2563eb;
+  --color-brand-blue: #145ce4;
   --color-brand-blue-light: #dbeafe;
-  --color-brand-blue-dark: #1d4ed8;
+  --color-brand-blue-dark: #1545bc;
 }
-
-body {
-  margin: 0;
-  background-color: #f9fafb;
-  color: #111827;
-  font-family: system-ui, -apple-system, sans-serif;
+:root {
+  font-family: "Manrope Variable", system-ui, sans-serif;
+  color: #0c1937;
+  background: #f7faff;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  --blue: #145ce4;
 }
-
-#root {
-  min-height: 100vh;
+#root {min-height:100svh}
+button:enabled,summary {cursor:pointer}
+button:disabled {cursor:not-allowed;opacity:.62}
+:focus-visible {outline:3px solid #1857ca;outline-offset:4px}
+.brand {display:inline-flex;align-items:center;gap:7px;letter-spacing:-.06em;font-weight:800;font-size:28px;line-height:1;color:#0d1832}
+.brand img {width:1.28em}
+.liquid, .glass-panel {
+  background:linear-gradient(115deg,#ffffffad,#ffffff61 58%,#ffffffa6);
+  border:1px solid #ffffffe8;
+  box-shadow:inset 0 1px 2px #fff,inset 0 -2px 4px #ffffff90,0 8px 34px #2c528717,0 1px 4px #2947730d;
+  backdrop-filter:blur(19px) saturate(155%);
+  -webkit-backdrop-filter:blur(19px) saturate(155%);
+}
+.glass-panel {border-radius:24px;background-color:#ffffffa8}
+.glass-action,.nav-login,.hero-cta a {
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;
+  min-height:44px;padding:11px 20px;border-radius:99px;font-size:14px;font-weight:700;letter-spacing:-.015em;
+  transition:transform .2s,box-shadow .2s,background-color .2s;
+}
+.glass-action {
+  background:linear-gradient(165deg,#297cfb,#0d55ea 75%);
+  border:1px solid #1766ef;color:white;
+  box-shadow:inset 0 1px 2px #ffffff6e,0 3px 6px #114be220,0 7px 22px #1a66e82b;
+}
+.glass-action:not(:disabled):hover,.nav-login:hover,.hero-cta .liquid:hover {transform:translateY(-2px);box-shadow:0 6px 20px #1f5ed43d}
+.contact {display:inline-flex;align-items:center;gap:7px;color:var(--blue);font-weight:700;font-size:15px}
+.contact:hover {text-decoration:underline}
+.session-content,.frost-page {
+  min-height:100svh;
+  background:radial-gradient(ellipse at 92% -10%,#ccddff,transparent 58%),radial-gradient(ellipse at 12% 10%,#e0f3ff,transparent 60%),#f7faff;
+}
+.private-nav {position:sticky;top:0;z-index:30;background-color:#ffffff70}
+.private-nav a:not(.brand):hover {color:var(--blue)}
+.session-content :is(input:not([type=checkbox],[type=radio],[type=search]),select,textarea),.frost-page input {
+  background:#ffffffec;border:1px solid #cbd6e8;border-radius:12px;
+}
+.account-form {display:flex;flex-direction:column;gap:18px}
+.account-form label {font-size:14px;font-weight:650}
+.account-form input {display:block;width:100%;margin-top:7px;padding:12px 14px;font-size:16px;font-weight:500}
+.account-form .glass-action {min-height:48px}
+@media (prefers-reduced-motion:no-preference) {html:has(.home) {scroll-behavior:smooth}}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@media (prefers-reduced-transparency:reduce) {.glass-panel,.liquid {backdrop-filter:none;background:#f8fbff}}
+@media print {
+  .session-content,.glass-panel {background:white;box-shadow:none;backdrop-filter:none}
+  nav.private-nav {display:none}
 }
