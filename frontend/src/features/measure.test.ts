@@ -49,6 +49,21 @@ describe('pilot metrics', () => {
     }
   });
 
+  it('records only the result of feedback and keeps guide questions local', async () => {
+    const fetch = vi.fn(async (url: string, _init: RequestInit) => {
+      if (url === '/api/service') return Response.json({ available:true, metrics:true });
+      if (url === '/api/auth/session') return Response.json({ user: { id:userId, username:'test' } });
+      return new Response(null,{status:204});
+    });
+    vi.stubGlobal('fetch',fetch);
+    const {rateGuide}=await import('./measure');
+    rateGuide(false);
+    await waitFor(()=>expect(fetch).toHaveBeenCalledTimes(3));
+    expect(fetch.mock.calls[2]).toEqual(['/api/metrics',expect.objectContaining({
+      body: JSON.stringify({event:'unresolved'}), referrerPolicy:'no-referrer',
+    })]);
+  });
+
   it('does not send events when service metrics are disabled', async () => {
     const { fetch } = intercept(false);
     const { measureConsultation } = await import('./measure');

@@ -11,6 +11,10 @@ export function SupportRequests() {
   const { session } = useAuth();
   const owner = session!.user.id;
   const [params] = useSearchParams();
+  const requested = topicSchema.safeParse(params.get('topic')).success;
+  useEffect(() => {
+    if (requested) document.getElementById('assistance')?.scrollIntoView?.({ block:'center' });
+  }, [requested]);
   const [topic, setTopic] = useState<Topic>(topicSchema.catch('other').parse(params.get('topic')));
   const [records, setRecords] = useState<z.infer<typeof tickets>>([]);
   const [refresh, setRefresh] = useState(0);

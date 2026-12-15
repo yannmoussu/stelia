@@ -4,14 +4,14 @@ import { Link } from 'react-router-dom';
 import { Brand } from './Brand';
 import { Contacts } from './Contacts';
 import { classify, labels, topicSchema } from './topics';
-import { serviceStatus } from '../features/measure';
+import { rateGuide, serviceStatus } from '../features/measure';
 
 type Intent = ReturnType<typeof classify>;
 const guides: Record<Intent,string> = {
   clinical: 'L’assistance ne traite pas de questions cliniques. Adressez-vous à un professionnel de santé habilité. Aucun contenu de cette question ne sera transmis.',
   incident: 'Cessez de saisir des informations sur le poste concerné, verrouillez la session et prévenez le responsable de votre établissement. Signalez l’incident depuis un appareil de confiance, sans joindre de donnée patient.',
   billing: 'Dans « Mon compte », vérifiez les quotas et la date de renouvellement. Le portail de facturation permet de gérer votre abonnement lorsqu’il est activé. Pour une contestation de prélèvement, adressez une demande à l’équipe.',
-  export: 'Ouvrez une consultation, puis validez le compte rendu après relecture. Vous pourrez alors copier le texte ou imprimer le document. Si le presse-papiers est bloqué, utilisez la sélection manuelle.',
+  export: 'Ouvrez une consultation, puis validez le compte rendu après relecture. Vous pourrez alors copier le texte ou imprimer le document. Si le presse-papiers est bloqué, utilisez l’impression.',
   account: 'Utilisez votre identifiant et le code de récupération remis à l’inscription pour changer de mot de passe. Si votre compte a été créé par votre établissement, contactez son administrateur.',
   speech: 'Vérifiez les services actifs et vos quotas dans « Mon compte ». Pour dicter, autorisez le micro dans le navigateur. Si le service est indisponible, la rédaction manuelle reste ouverte.',
   other: 'Je peux vous guider sur les sujets proposés ci-dessus. Pour une autre question technique, sélectionnez un motif dans votre compte et adressez une demande à l’équipe.',
@@ -19,14 +19,14 @@ const guides: Record<Intent,string> = {
 export default function Help() {
   const [status, setStatus] = useState('Vérification du service…');
   const [intent, setIntent] = useState<Intent | null>(null);
-  const [resolved, setResolved] = useState(false);
+  const [feedback, setFeedback] = useState<boolean | null>(null);
   useEffect(() => {
     let current = true;
     serviceStatus().then(result => { if(current) setStatus(result.available ? 'Serveur accessible' : 'Serveur indisponible'); })
       .catch(() => { if(current) setStatus('Connexion au serveur indisponible. Les guides restent consultables.'); });
     return () => { current = false; };
   }, []);
-  const answer = (value: Intent) => { setIntent(value); setResolved(false); };
+  const answer = (value: Intent) => { setIntent(value); setFeedback(null); };
   return <div className="frost-page pb-16">
     <header className="flex justify-between max-w-5xl mx-auto p-5"><Brand/><Link className="contact" to="/account">Mon compte <ArrowUpRight size={17}/></Link></header>
     <main className="max-w-3xl mx-auto px-4 pt-10">
@@ -51,9 +51,13 @@ export default function Help() {
             {intent === 'account' && <Link to="/recover" className="contact">Récupérer mon compte</Link>}
             {intent !== 'clinical' && <div className="flex flex-wrap gap-4">
               <Link to={'/account?topic='+intent} className="contact">Contacter l’équipe <ArrowRight size={16}/></Link>
-              {!resolved && <button className="text-sm text-slate-600 underline" onClick={() => setResolved(true)}>Problème résolu</button>}
+              {feedback === null && <div className="text-sm text-slate-600 flex flex-wrap gap-3">
+                Ce guide vous a-t-il aidé ?
+                <button className="underline" onClick={() => {setFeedback(true); rateGuide(true);}}>Oui</button>
+                <button className="underline" onClick={() => {setFeedback(false); rateGuide(false);}}>Non</button>
+              </div>}
             </div>}
-            {resolved && <p>Merci. Vous pouvez revenir à votre espace.</p>}
+            {feedback !== null && <p>{feedback ? 'Merci. Vous pouvez revenir à votre espace.' : 'Pour un suivi, utilisez « Contacter l’équipe ». Vous pourrez confirmer le motif depuis votre compte.'}</p>}
           </div>}
         </div>
       </div>
