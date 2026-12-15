@@ -1,5 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { IdentityCard } from './IdentityCard';
+import { useCapabilities } from '../features/capabilities';
 import { useAuth } from '../auth/context';
 import { errorMessage } from '../services/http';
 
@@ -28,16 +30,23 @@ export function LoginForm({ onSuccess, requiredUsername }: { onSuccess?: () => v
       <label htmlFor="login-password" className="text-sm font-medium">Mot de passe</label>
       <input id="login-password" data-dialog-initial-focus autoComplete="current-password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} className="border rounded-md px-3 py-2" disabled={pending} />
       {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
-      <button type="submit" disabled={pending || !username.trim() || !password} className="bg-brand-blue text-white rounded-md px-4 py-2 disabled:opacity-50">{pending ? 'Connexion…' : 'Se connecter'}</button>
+      <button type="submit" disabled={pending || !username.trim() || !password} className="glass-action">{pending ? 'Connexion…' : 'Se connecter'}</button>
     </form>
   );
 }
 
+
 export function Login() {
   const { session } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const from = typeof location.state === 'object' && location.state !== null && 'from' in location.state && typeof location.state.from === 'string' && location.state.from.startsWith('/') && !location.state.from.startsWith('//') ? location.state.from : '/';
+  const { registration } = useCapabilities();
+  const { state } = useLocation();
+  const from = typeof state?.from === 'string' && /^\/(?:app|account(?:\?[^#]*)?|consultation\/(?:new|[\da-f-]+))$/i.test(state.from) ? state.from : '/app';
   if (session) return <Navigate to={from} replace />;
-  return <main className="min-h-screen flex items-center justify-center p-6"><div className="bg-white border rounded-xl p-8 w-full max-w-md"><h1 className="text-2xl font-bold mb-6">Connexion à Stelia</h1><LoginForm onSuccess={() => navigate(from, { replace: true })} /></div></main>;
+  return <IdentityCard title="Connexion à Stelia">
+    <LoginForm />
+    <div className="flex flex-wrap gap-3 justify-between">
+      <Link to="/recover" className="contact">Mot de passe oublié ?</Link>
+      {registration && <Link to="/register" className="contact">Créer un compte</Link>}
+    </div>
+  </IdentityCard>;
 }
