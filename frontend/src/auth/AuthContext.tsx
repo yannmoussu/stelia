@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { SessionSchema, type Session } from '@stelia/contracts';
 import { AuthContext, useAuth } from './context';
 import { ApiError, errorMessage, isAbortError, request, requestWithoutResponse } from '../services/http';
@@ -42,7 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const channel = useRef<BroadcastChannel | null>(null);
   const check = useRef<AbortController | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     if (typeof BroadcastChannel !== 'undefined') channel.current = new BroadcastChannel('stelia-auth');
     return () => {
@@ -52,8 +52,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const events = channel.current;
     const controller = new AbortController();
+    // Discard a session response requested before the shared cookie changed.
+    const invalidate = () => {
+      controller.abort();
+      setAttempt(n => n + 1);
+    };
+    events?.addEventListener('message', invalidate);
     request('/auth/session', SessionSchema, { signal: controller.signal })
       .then((result) => { if (!controller.signal.aborted) setSession(result); })
       .catch((cause: unknown) => {
@@ -61,13 +68,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (cause instanceof ApiError && cause.status === 401) setSession(null);
         else setError(errorMessage(cause));
       })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+      .finally(() => {
+        events?.removeEventListener('message', invalidate);
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => {
+      controller.abort();
+      events?.removeEventListener('message', invalidate);
+    };
   }, [attempt]);
 
   // A cookie is shared between tabs. Never replace a mounted form's identity
   // with the account returned by another tab's session refresh.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!session) return;
     const events = channel.current;
     const verify = async () => {

@@ -39,6 +39,26 @@ describe('account continuity across tabs', () => {
     expect(account.id).toBe(owner.id);
   });
 
+  it('discards an initial session check if the cookie changes before the response', async () => {
+    const channel = new EventTarget();
+    vi.stubGlobal('BroadcastChannel', class {
+      addEventListener = channel.addEventListener.bind(channel);
+      removeEventListener = channel.removeEventListener.bind(channel);
+      close = vi.fn();
+    });
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const fetch = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(Response.json({ user: other }));
+    vi.stubGlobal('fetch', fetch);
+    function Identity() { return <span>{useAuth().session?.user.username}</span>; }
+    render(<AuthProvider><Identity /></AuthProvider>);
+    await act(async () => { channel.dispatchEvent(new MessageEvent('message', { data: 'changed' })); });
+    expect(await screen.findByText('bob')).toBeTruthy();
+    await act(async () => { finish(Response.json({ user: owner })); });
+    expect(screen.queryByText('alice')).toBeNull();
+    expect(screen.getByText('bob')).toBeTruthy();
+  });
+
   it('hides stale data on a broadcast and only unlocks when the expected session is active again', async () => {
     const channel = new EventTarget();
     vi.stubGlobal('BroadcastChannel', class {
