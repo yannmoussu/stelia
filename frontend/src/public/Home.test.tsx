@@ -41,6 +41,18 @@ describe('public demo', () => {
     expect(screen.getAllByRole('link', {name:'Créer mon espace'}).every(link=>link.getAttribute('href')==='/register')).toBe(true);
   });
 
+  it('opens the compact menu for keyboard users, then returns focus on escape',async()=>{
+    const user = userEvent.setup();
+    render(<MemoryRouter><Home/></MemoryRouter>);
+    const menu=screen.getByRole('button',{name:'Menu'});
+    await user.click(menu);
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('link',{name:'Fonctionnement'}));
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(menu);
+    expect(menu.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('hides unconfirmed and invalid contacts', () => {
     vi.stubEnv('VITE_PUBLIC_PHONE','javascript:void(0)');
     vi.stubEnv('VITE_PUBLIC_LINKEDIN','https://linkedin.com.example.org/in/invalid');

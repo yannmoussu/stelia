@@ -13,7 +13,7 @@
 .home-header nav {display:flex;gap:clamp(20px,3vw,54px);font-size:14px;font-weight:650;color:#243556}
 .home-header nav a:hover,.home footer a:hover {color:var(--blue)}
 .nav-login {color:#fff;background:linear-gradient(165deg,#233759,#0a162f);box-shadow:inset 0 1px 2px #ffffff3d,0 3px 10px #09265117}
-.menu-toggle {display:none}
+.menu-toggle {display:none;order:3}
 .hero {position:relative;isolation:isolate;display:flex;align-items:center;min-height:clamp(740px,61vw,970px);padding:138px var(--edge) 86px;background:linear-gradient(106deg,#fafcff 0%,#e9f2ff 44%,#9fbdf9 100%)}
 .hero-art {position:absolute;inset:0;z-index:-1;overflow:hidden}
 .hero-art img {position:absolute;width:min(110vw,1740px);max-width:none;left:calc(50% - min(45vw,690px));top:54%;transform:translateY(-50%);mask-image:linear-gradient(to right,transparent,#000 38%),linear-gradient(180deg,transparent,#000 14% 94%,transparent);mask-composite:intersect}

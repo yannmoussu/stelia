@@ -1,5 +1,5 @@
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, Menu, Mic, Play, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCapabilities } from '../features/capabilities';
 import { Brand } from './Brand';
@@ -17,20 +17,27 @@ const faq = [
 
 function Header() {
   const [open, setOpen] = useState(false);
-  return <header className="home-header liquid" onKeyDown={event=>{if(event.key==='Escape')setOpen(false);}}>
+  const toggle = useRef<HTMLButtonElement>(null);
+  return <header className="home-header liquid"
+    onBlur={event=>{if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);}}
+    onKeyDown={event=>{if(event.key==='Escape' && open){setOpen(false); toggle.current?.focus();}}}>
     <Brand/>
+    <button className="menu-toggle" ref={toggle} onClick={()=>setOpen(!open)} aria-controls="home-links" aria-expanded={open} aria-label="Menu">{open ? <X/> : <Menu/>}</button>
     <nav aria-label="Navigation principale" id="home-links" data-open={open} onClick={() => setOpen(false)}>
       <a href="#demo">Fonctionnement</a><a href="#tarifs">Tarifs</a><a href="#questions">FAQ</a><Link to="/aide">Aide</Link>
     </nav>
     <Link className="nav-login" to="/login">Se connecter <ArrowUpRight size={17}/></Link>
-    <button className="menu-toggle" onClick={()=>setOpen(!open)} aria-controls="home-links" aria-expanded={open} aria-label="Menu">{open ? <X/> : <Menu/>}</button>
   </header>;
 }
 
 function Price() {
-  const { priceCents, monthlyMinutes, monthlyGenerations, billing, registration } = useCapabilities();
+  const { priceCents, monthlyMinutes, monthlyGenerations, billing, registration, serverSpeech, ai } = useCapabilities();
   const price = (priceCents/100).toLocaleString('fr-FR',{minimumFractionDigits:2});
-  const benefits = [monthlyMinutes+' minutes de transcription',monthlyGenerations+' propositions de compte rendu','Saisie manuelle et export des bilans'];
+  const benefits = [
+    monthlyMinutes && (!billing || serverSpeech) ? monthlyMinutes+' minutes de transcription' : null,
+    monthlyGenerations && (!billing || ai) ? monthlyGenerations+' propositions de compte rendu' : null,
+    'Saisie manuelle et export des bilans',
+  ].filter(Boolean);
   return <section id="tarifs" className="price-section">
     <div className="section-wrap price-grid">
       <div><p className="kicker">Tarifs</p><h2>Un abonnement.<br/>Des limites claires.</h2>
