@@ -185,6 +185,7 @@ function Workspace({ initial }: { initial: Consultation }) {
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
       <section className="lg:col-span-5 min-w-0 glass-panel p-4 sm:p-6 flex flex-col gap-5 self-start" aria-labelledby="observations-title">
         <h2 id="observations-title" className="text-lg font-bold">Observations</h2>
+        {capabilities.pilot && <p className="text-sm font-semibold text-blue-900">Espace pilote · Cas fictifs uniquement.</p>}
         {!locked && !recovering && (capabilities.serverSpeech
           ? <AudioImport ref={attachRecorder} onFinalSegment={draft.append} onActivityChange={setSpeechActive} disabled={pending} />
           : capabilities.speech

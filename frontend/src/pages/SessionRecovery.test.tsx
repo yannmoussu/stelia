@@ -75,7 +75,7 @@ describe('session recovery outside the editor', () => {
     expect((screen.getByLabelText('Nom du patient *') as HTMLInputElement).value).toBe('Durand');
     await userEvent.click(screen.getByRole('button', { name: 'Créer la consultation' }));
     expect(await screen.findByRole('heading', { name: 'Consultation — Bob Durand' })).toBeTruthy();
-    expect(screen.getByText('1980-04-05')).toBeTruthy();
+    expect(screen.getByText('05/04/1980').getAttribute('datetime')).toBe('1980-04-05');
     expect(screen.getByText('Notes préservées')).toBeTruthy();
     expect(consultationService.createConsultation).toHaveBeenCalledTimes(2);
     expect(measureConsultation).toHaveBeenCalledExactlyOnceWith(userId, consultationId, 'start');

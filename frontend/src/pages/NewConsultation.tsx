@@ -14,7 +14,7 @@ import type { CreateConsultationInput } from '@stelia/contracts';
 export function NewConsultation() {
   const navigate = useNavigate();
   const { session } = useAuth();
-  const { ai, serverSpeech, speech } = useCapabilities();
+  const { ai, serverSpeech, speech, pilot } = useCapabilities();
   const [owner] = useState(() => session!.user);
   const [needsLogin, setNeedsLogin] = useState(false);
   const create = async (data: CreateConsultationInput) => {
@@ -33,6 +33,7 @@ export function NewConsultation() {
       <PageHeader title="Nouvelle consultation" subtitle="Renseignez les informations du patient pour débuter la séance." />
       <div className="glass-panel p-4 sm:p-8">
         <p className="text-sm text-slate-600 pb-6">
+          {pilot && <strong className="block text-blue-900 mb-1">Espace pilote · Utilisez uniquement des données fictives.</strong>}
           {serverSpeech ? 'Dictée et import WAV disponibles.' : speech ? 'Dictée selon votre navigateur.' : 'Saisie au clavier.'}{' '}
           {ai ? 'Vous pourrez générer une proposition ou rédiger manuellement.' : 'Rédaction manuelle du compte rendu.'}
         </p>

@@ -35,7 +35,8 @@ function Quota({ audio, usage, available, exhausted }: {
     </div>
     {!available || !usage.limit
       ? <p className="mt-1.5 text-xs text-slate-600">Service désactivé sur cet espace.</p>
-      : exhausted && <p className="mt-1.5 text-xs text-amber-800">Quota atteint pour cette période.</p>}
+      : exhausted ? <p className="mt-1.5 text-xs text-amber-800">Quota atteint pour cette période.</p>
+      : usage.used >= 0.8 * usage.limit && <p className="mt-1.5 text-xs text-amber-800">Vous approchez de la limite mensuelle.{audio && ' Les minutes affichées sont arrondies au supérieur.'}</p>}
   </div>;
 }
 
@@ -57,7 +58,7 @@ function Subscription({ bill }: { bill: Billing }) {
   useEffect(() => () => {
     pending.current?.abort();
     pending.current = null;
-  }, []);
+  }, [locked]);
 
   const open = async (action: BillingAction) => {
     if (pending.current || locked) return;
@@ -77,6 +78,8 @@ function Subscription({ bill }: { bill: Billing }) {
       if (cause instanceof ApiError && cause.code === 'SUBSCRIPTION_EXISTS') refresh();
       setError(cause instanceof ApiError && cause.code !== 'INVALID_RESPONSE' && cause.status >= 400
         ? cause.message : 'Impossible d’ouvrir Stripe. Réessayez dans quelques instants.');
+    } finally {
+      if (controller.signal.aborted) setBusy(null);
     }
   };
 
