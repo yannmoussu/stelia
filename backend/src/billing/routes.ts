@@ -15,18 +15,20 @@ async function withBilling<T>(request: () => Promise<T>) {
 
 export function registerBilling(
   app: FastifyInstance, auth: AuthService, budget: UsageLedger,
-  stripe: StripeSubscriptions | undefined, pilot: boolean, now: () => number,
+  stripe: StripeSubscriptions | undefined, pilot: boolean, now: () => number, hasPaidService: boolean,
 ) {
+  const checkoutEnabled = stripe?.testMode || hasPaidService;
   app.get('/api/billing', (request) => {
     const { id } = auth.expectedUser(request, false);
     const { active, generations, seconds, minutes, resetsAt } = budget.summary(id);
     const state = stripe?.state(id, now());
     return {
       mode: stripe ? 'stripe' : pilot ? 'pilot' : 'disabled',
+      testMode: !!stripe?.testMode,
       status: state?.status ?? (pilot ? 'active' : 'inactive'),
       canGenerate: active && generations.used < generations.limit,
       canTranscribe: active && seconds < minutes.limit * 60,
-      canCheckout: state?.canCheckout ?? false,
+      canCheckout: checkoutEnabled && !!state?.canCheckout,
       canManage: state?.canManage ?? false,
       renewsAt: state?.renewsAt ?? null,
       cancelAtPeriodEnd: !!state?.cancelAtPeriodEnd,
@@ -38,6 +40,9 @@ export function registerBilling(
     app.post('/api/billing/' + action, async (request) => {
       const { id } = auth.expectedUser(request);
       if (!stripe) throw new AppError(503, 'BILLING_NOT_CONFIGURED', 'La facturation en ligne est désactivée.');
+      if (action === 'checkout' && !checkoutEnabled) {
+        throw new AppError(503, 'CHECKOUT_UNAVAILABLE', 'Aucun service payant n’est disponible pour cet abonnement.');
+      }
       return withBilling(() => stripe[action](id));
     });
   }

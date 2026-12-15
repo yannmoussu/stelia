@@ -129,7 +129,8 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
       auth.logout(request);
       return reply.header('Set-Cookie', auth.clearCookie()).code(204).send();
     });
-    registerBilling(app, auth, budget, stripe, pilot, now);
+    const hasPaidService = (features.ai && monthlyGenerations > 0) || (features.serverSpeech && monthlyMinutes > 0);
+    registerBilling(app, auth, budget, stripe, pilot, now, hasPaidService);
     await app.register(async (scope) => { await consultationRoutes(scope, service, auth); });
     if (options.registerExtras) await options.registerExtras(app, { storage, auth, budget });
     await app.ready();

@@ -56,6 +56,8 @@ export class StripeSubscriptions {
     `);
   }
 
+  get testMode() { return this.live === 0; }
+
   private customer(ownerId: string) {
     return this.db.prepare('SELECT * FROM billing_customers WHERE owner_id=? AND live=?').get(ownerId, this.live);
   }

@@ -134,9 +134,25 @@ describe('Stripe subscriptions with signed local notifications and simulated Str
     expect(checkout).not.toHaveBeenCalled();
   });
 
+  it('blocks real checkout before contacting Stripe if no paid service has a usable quota', async () => {
+    const client = new Stripe('sk_test_local');
+    const remote = vi.spyOn(client.prices, 'retrieve').mockRejectedValue(new Error('Unexpected request'));
+    const app = await createApp({
+      registrationOpen: true, databasePath: ':memory:', stripeClient: client,
+      stripe: { ...stripe, appUrl: 'https://example.test', secretKey:'sk_live_fake', allowLive:true },
+      publicFeatures: { ai:true, speech:false, serverSpeech:false, priceCents:1990 }, monthlyGenerations: 0,
+    });
+    apps.push(app);
+    const account = await app.inject({ method:'POST', url:'/api/auth/register', payload:profile });
+    const headers = { cookie: String(account.headers['set-cookie']).split(';')[0]!, 'x-stelia-user': account.json().user.id };
+    expect((await app.inject({ url:'/api/billing',headers })).json()).toMatchObject({ testMode:false, canCheckout:false });
+    expect((await app.inject({ method:'POST', url:'/api/billing/checkout',headers })).statusCode).toBe(503);
+    expect(remote).not.toHaveBeenCalled();
+  });
+
   it('reuses open Checkout, verifies raw event bytes and checks the current subscription independently of event order', async () => {
     const { post, get, checkout, setupCustomer, list, portal, deliver, set, subscription, expire } = await fixture();
-    expect(await get()).toMatchObject({status:'inactive',canGenerate:false,canManage:false,canCheckout:true});
+    expect(await get()).toMatchObject({status:'inactive',testMode:true,canGenerate:false,canManage:false,canCheckout:true});
     const result = await post('/api/billing/checkout');
     expect(result.statusCode).toBe(200);
     expect((await post('/api/billing/checkout')).json()).toEqual(result.json());
