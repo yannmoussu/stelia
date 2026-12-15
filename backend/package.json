@@ -5,7 +5,11 @@
   "description": "API Stelia : consultations, transcription et propositions médicales",
   "scripts": {
     "test": "vitest run",
-    "dev": "tsx watch --env-file-if-exists=.env src/api/server.ts",
+    "dev": "tsx watch --env-file-if-exists=.env src/api/server.ts --local-dev",
+    "storage": "tsx src/maintenance/storage.ts",
+    "benchmark": "tsx src/maintenance/benchmark.ts",
+    "operations": "tsx --env-file-if-exists=.env src/operations/manage.ts",
+    "reconcile": "tsx --env-file-if-exists=.env src/billing/reconcile.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node --env-file-if-exists=.env dist/api/server.js",
@@ -16,9 +20,10 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "@stelia/contracts": "0.1.0",
     "@fastify/cors": "^11.3.0",
+    "@stelia/contracts": "0.1.0",
     "fastify": "^5.12.5",
+    "stripe": "^23.3.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

@@ -6,6 +6,6 @@ export async function configureCors(fastify: FastifyInstance, origins: readonly 
     origin: [...origins],
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Stelia-User', 'Idempotency-Key'],
   });
 }
