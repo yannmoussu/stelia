@@ -57,6 +57,27 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('workspace data safety', () => {
+  it('persists undo before leaving even if the previous autosave already committed but has not replied', async () => {
+    const reply = deferred<Consultation>();
+    const original = server.transcript;
+    vi.mocked(consultationService.saveTranscript).mockImplementationOnce((_id, input) => {
+      server = { ...server, transcript: input.transcript, revision: 2 };
+      return reply.promise;
+    });
+    renderWorkspace();
+    await screen.findByLabelText('Observations et transcription');
+    fireEvent.change(textInput(), { target: { value: 'Texte annulé' } });
+    await waitFor(() => expect(server.transcript).toBe('Texte annulé'), { timeout: 2000 });
+    fireEvent.change(textInput(), { target: { value: original } });
+    const close = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(close);
+    expect(close.defaultPrevented).toBe(true);
+    await userEvent.click(screen.getByRole('link', { name: 'Retour aux consultations' }));
+    expect(screen.queryByText('Consultations destination')).toBeNull();
+    await act(async () => { reply.resolve(server); await reply.promise; });
+    expect(await screen.findByText('Consultations destination')).toBeTruthy();
+    expect(server).toMatchObject({ transcript: original, revision: 3 });
+  });
   it('retains acquired text across successive dictation sessions and saves the complete draft', async () => {
     renderWorkspace(); const first = await startSpeech();
     act(() => { first.result([['Première dictée', true]]); first.onend?.(); });

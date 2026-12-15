@@ -29,7 +29,9 @@ export function ConsultationForm({ onSubmit }: ConsultationFormProps) {
       const next: Partial<Record<keyof ConsultationFormValues, string>> = {};
       for (const issue of result.error.issues) {
         const path = String(issue.path[0] === 'patient' ? issue.path[1] : issue.path[0]);
-        if (path in values) next[path as keyof ConsultationFormValues] = issue.message;
+        if (path === 'notes' && issue.code === 'too_big') {
+          next.notes = `Les notes dépassent la limite de ${issue.maximum.toLocaleString('fr-FR')} caractères. Raccourcissez-les avant de créer la consultation.`;
+        } else if (path in values) next[path as keyof ConsultationFormValues] = issue.message;
       }
       setErrors(next);
       return;

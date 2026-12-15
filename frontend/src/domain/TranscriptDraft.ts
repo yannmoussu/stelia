@@ -34,7 +34,10 @@ export class TranscriptDraft {
     this.listeners.forEach((listener) => listener());
   }
   edit = (text: string) => {
-    this.publish({ ...this.snapshot, text, dirty: text !== this.snapshot.consultation.transcript });
+    // The last acknowledged value can already have been replaced on the server.
+    // Even undoing to that value must survive navigation until the write settles.
+    const uncertain = this.snapshot.status === 'saving' || this.snapshot.status === 'error';
+    this.publish({ ...this.snapshot, text, dirty: uncertain || text !== this.snapshot.consultation.transcript });
   };
   append = (segment: string) => {
     const text = segment.trim();

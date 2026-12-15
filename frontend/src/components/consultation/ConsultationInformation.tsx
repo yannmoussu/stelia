@@ -40,7 +40,8 @@ export function ConsultationInformation({ values, errors, onChange, disabled }: 
         </div>
         <div className="flex flex-col gap-1.5 md:col-span-2">
           <label htmlFor="create-notes" className="text-sm font-medium text-gray-700">Notes initiales</label>
-          <textarea id="create-notes" value={values.notes} onChange={(event) => onChange('notes', event.target.value)} disabled={disabled} className="px-3 py-2 border border-gray-300 rounded-md focus:border-brand-blue outline-none h-24" />
+          <textarea id="create-notes" value={values.notes} onChange={(event) => onChange('notes', event.target.value)} disabled={disabled} aria-invalid={Boolean(errors.notes)} aria-describedby={errors.notes ? 'error-notes' : undefined} className="px-3 py-2 border border-gray-300 rounded-md focus:border-brand-blue outline-none h-24" />
+          {errors.notes && <p id="error-notes" role="alert" className="text-sm text-red-600">{errors.notes}</p>}
         </div>
       </div>
     </div>

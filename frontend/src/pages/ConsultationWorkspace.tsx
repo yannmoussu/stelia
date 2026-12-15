@@ -66,7 +66,8 @@ function Workspace({ initial }: { initial: Consultation }) {
   const action = useRef<Promise<void> | null>(null);
   const reportDirtyRef = useRef(reportDirty);
   const markReportDirty = (value: boolean) => { reportDirtyRef.current = value; setReportDirty(value); };
-  const blocker = useBlocker(dirty || speechActive || pending || reportDirty);
+  const unsaved = dirty || status === 'saving' || speechActive || pending || reportDirty;
+  const blocker = useBlocker(unsaved);
   const transitionStarted = useRef(false);
 
   const flush = useCallback(async () => {
@@ -78,12 +79,12 @@ function Workspace({ initial }: { initial: Consultation }) {
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (!dirty && !speechActive && !pending && !reportDirty) return;
+      if (!unsaved) return;
       event.preventDefault(); event.returnValue = '';
     };
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
-  }, [dirty, speechActive, pending, reportDirty]);
+  }, [unsaved]);
 
   useEffect(() => {
     if (blocker.state !== 'blocked') { transitionStarted.current = false; return; }

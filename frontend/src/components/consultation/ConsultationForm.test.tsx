@@ -15,6 +15,23 @@ async function fillForm() {
   return user;
 }
 describe('consultation creation form', () => {
+  it('explains oversized notes, retains the complete paste and accepts corrections up to the limit', async () => {
+    const submit = vi.fn().mockResolvedValue(undefined);
+    render(<ConsultationForm onSubmit={submit} />);
+    const user = await fillForm();
+    const notes = screen.getByLabelText('Notes initiales') as HTMLTextAreaElement;
+    const value = 'a'.repeat(10_000);
+    fireEvent.change(notes, { target: { value: value + 'x' } });
+    await user.click(screen.getByRole('button', { name: 'Créer la consultation' }));
+    expect(submit).not.toHaveBeenCalled();
+    expect(notes.value).toBe(value + 'x');
+    expect(screen.getByRole('alert').id).toBe(notes.getAttribute('aria-describedby'));
+    expect(screen.getByRole('alert').textContent).toContain('Les notes dépassent la limite');
+    fireEvent.change(notes, { target: { value } });
+    await user.click(screen.getByRole('button', { name: 'Créer la consultation' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ notes: value }));
+  });
   it('submits a complete shared contract and prevents duplicate submissions while awaiting creation', async () => {
     const pending = deferred<void>(); const submit = vi.fn().mockReturnValue(pending.promise);
     render(<ConsultationForm onSubmit={submit} />);
