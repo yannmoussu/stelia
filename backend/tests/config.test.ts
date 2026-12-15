@@ -28,6 +28,12 @@ describe('Activation explicite des services', () => {
     expect(() => readConfig({HOST:'0.0.0.0'},true)).toThrow(/Compte absent/);
     expect(() => readConfig({NODE_ENV:'production'},true)).toThrow(/Compte absent/);
   });
+  it('respects closed registration with existing accounts and rejects missing approved providers', () => {
+    expect(readConfig({STELIA_EXISTING_ACCOUNTS:'true'}, true).registrationOpen).toBe(false);
+    expect(() => readConfig({AI_APPROVED:'true'}, true)).toThrow(/IA incomplète/);
+    expect(() => readConfig({STT_APPROVED:'true'}, true)).toThrow(/Transcription incomplète/);
+    expect(() => readConfig({STT_APPROVED:'yes'}, true)).toThrow(/STT_APPROVED/);
+  });
   it('requires explicit approval even when keys exist', () => {
     const service = { AI_ENDPOINT:'https://example.org/ai', AI_MODEL:'example', AI_API_KEY:'fake',
       STT_ENDPOINT:'https://example.org/stt', STT_MODEL:'example', STT_API_KEY:'fake' };

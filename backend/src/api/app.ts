@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { LoginSchema, RegisterSchema, RecoverSchema, type Capabilities } from '@stelia/contracts';
 import { z } from 'zod';
 import type Stripe from 'stripe';
+import { ConfigurationError } from '../config/env.js';
 import { Accounts } from '../auth/accounts.js';
 import { registerBilling } from '../billing/routes.js';
 import { StripeSubscriptions, type StripeConfig } from '../billing/stripe.js';
@@ -83,7 +84,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     const pilot = !!options.pilotMode;
     const accounts = new Accounts(database, users);
     if (!options.auth && !users.length && !registration && !database.prepare('SELECT 1 FROM accounts LIMIT 1').get()) {
-      throw new Error('Aucun compte disponible. Configurez un compte ou ouvrez les inscriptions.');
+      throw new ConfigurationError('Aucun compte local disponible. Vérifiez SQLITE_PATH, configurez un compte ou ouvrez les inscriptions avec STELIA_REGISTRATION.');
     }
     const auth = options.auth ?? new AuthService(users, storage.sessions, options.secureCookies, Date.now, accounts);
     const features = options.publicFeatures ?? { speech: false, serverSpeech: false, ai: false, priceCents: 1990 };

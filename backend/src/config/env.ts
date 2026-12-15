@@ -53,8 +53,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, localDev = fals
     return v ? v === 'true' : fallback;
   };
   const users = accounts(env);
-  const registrationOpen = enabled('STELIA_REGISTRATION', localDev && local && !users.length);
-  assertSetting(users.length || registrationOpen || enabled('STELIA_EXISTING_ACCOUNTS'), 'Compte absent. Renseignez STELIA_USERNAME et STELIA_PASSWORD_HASH ou activez STELIA_REGISTRATION.');
+  const existingAccounts = enabled('STELIA_EXISTING_ACCOUNTS');
+  const registrationOpen = enabled('STELIA_REGISTRATION', localDev && local && !users.length && !existingAccounts);
+  assertSetting(users.length || registrationOpen || existingAccounts, 'Compte absent. Renseignez STELIA_USERNAME et STELIA_PASSWORD_HASH ou activez STELIA_REGISTRATION.');
   const secureCookies = production || enabled('STELIA_SECURE_COOKIES');
   const origins = (env.CORS_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173').split(',').map(origin =>
     serviceUrl(origin.trim(), 'CORS_ORIGIN', production && !!env.CORS_ORIGIN).origin);
@@ -73,20 +74,21 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, localDev = fals
   const pilotMode = enabled('STELIA_PILOT', localDev && local && !stripe);
   assertSetting(!(pilotMode && (stripe || (registrationOpen && !local))), 'Mode pilote incompatible avec Stripe ou des inscriptions publiques hors poste local.');
   const aiEndpoint = env.AI_ENDPOINT, aiToken = env.AI_API_KEY, aiModel = env.AI_MODEL;
-  if (aiEndpoint || aiToken || aiModel) {
-    assertSetting(aiEndpoint && aiToken && aiModel?.trim() && aiModel.length <= 200, 'IA incomplète. Vérifiez AI_ENDPOINT, AI_API_KEY et AI_MODEL.');
+  const ai = enabled('AI_APPROVED');
+  if (ai || aiEndpoint || aiToken || aiModel) {
+    assertSetting(aiEndpoint && aiToken?.trim() && aiModel?.trim() && aiModel.length <= 200, 'IA incomplète. Vérifiez AI_ENDPOINT, AI_API_KEY et AI_MODEL.');
     assertSetting(serviceUrl(aiEndpoint,'AI_ENDPOINT',production).hostname.length <= 100,'AI_ENDPOINT invalide.');
   }
   const endpoint = env.STT_ENDPOINT, key = env.STT_API_KEY, model = env.STT_MODEL;
   let transcription;
-  if (endpoint || key || model) {
-    assertSetting(endpoint && key && model, 'Transcription incomplète. Vérifiez STT_ENDPOINT, STT_MODEL et STT_API_KEY.');
+  const audio = enabled('STT_APPROVED');
+  if (audio || endpoint || key || model) {
+    assertSetting(endpoint && key && key.trim() && model && model.trim() && model.length <= 200, 'Transcription incomplète. Vérifiez STT_ENDPOINT, STT_MODEL et STT_API_KEY.');
     serviceUrl(endpoint, 'STT_ENDPOINT',production);
-    if (enabled('STT_APPROVED')) transcription = {endpoint,key,model};
+    if (audio) transcription = {endpoint,key,model};
   }
   const speech = enabled('STELIA_BROWSER_SPEECH');
   assertSetting(!speech || local, 'La dictée via le navigateur est réservée au développement local.');
-  const ai = Boolean(aiEndpoint && enabled('AI_APPROVED'));
   const publicFeatures = {speech: speech && !transcription, serverSpeech: !!transcription, ai, priceCents};
   return {
     users, host, port:numberSetting('PORT',3000,1,65535), origins, secureCookies,
