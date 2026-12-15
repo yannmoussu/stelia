@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useParams } from 'react-router-dom';
 import { patientDisplayName, CONSULTATION_TYPE_LABELS, type Consultation } from '@stelia/contracts';
+import { asText, exportValidatedReport } from '../domain/reportExport';
 import { currentProposal, reviewCommand, type ReportDraft } from '../domain/reportDraft';
 import { ReportReview } from '../components/consultation/ReportReview';
 import { useCapabilities } from '../features/capabilities';
@@ -22,22 +23,30 @@ export function ConsultationWorkspace() {
   const { id } = useParams<{ id: string }>();
   const { session } = useAuth();
   if (!id || !session) return <main>Identifiant de consultation manquant.</main>;
-  return <WorkspaceLoader key={`${session.user.id}:${id}`} id={id} userId={session.user.id} />;
+  return <WorkspaceLoader key={`${session.user.id}:${id}`} id={id} userId={session.user.id} username={session.user.username} />;
 }
 
-function WorkspaceLoader({ id, userId }: { id: string; userId: string }) {
+function WorkspaceLoader({ id, userId, username }: { id: string; userId: string; username: string }) {
   const [consultation, setConsultation] = useState<Consultation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const [expired, setExpired] = useState(false);
+  const retry = () => {
+    setExpired(false);
+    setLoading(true);
+    setError(null);
+    setAttempt((value) => value + 1);
+  };
   useEffect(() => {
     const controller = new AbortController();
     consultationService.getConsultation(id, userId, controller.signal)
       .then((data) => { if (!controller.signal.aborted) setConsultation(data); })
       .catch((cause: unknown) => {
         if (controller.signal.aborted || isAbortError(cause)) return;
-        if (cause instanceof ApiError && cause.status === 404) setNotFound(true);
+        if (cause instanceof ApiError && cause.status === 401) setExpired(true);
+        else if (cause instanceof ApiError && cause.status === 404) setNotFound(true);
         else setError(errorMessage(cause));
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -45,8 +54,9 @@ function WorkspaceLoader({ id, userId }: { id: string; userId: string }) {
   }, [id, userId, attempt]);
   if (!loading && consultation && !error && !notFound) return <Workspace initial={consultation} />;
   return <div className="min-h-screen"><Navbar /><main className="p-8 max-w-4xl mx-auto">
-    {loading ? <p role="status">Chargement de la consultation…</p> : notFound ? <h1 className="text-xl font-bold">Consultation introuvable</h1> : <p role="alert" className="text-red-700">{error}</p>}
-    {!loading && error && <button type="button" onClick={() => { setLoading(true); setError(null); setNotFound(false); setAttempt((value) => value + 1); }} className="mt-4 text-brand-blue">Réessayer</button>}
+    {expired ? <SessionRecovery username={username} onSuccess={retry} />
+      : loading ? <p role="status">Chargement de la consultation…</p> : notFound ? <h1 className="text-xl font-bold">Consultation introuvable</h1> : <p role="alert" className="text-red-700">{error}</p>}
+    {!loading && error && <button type="button" onClick={retry} className="mt-4 text-brand-blue">Réessayer</button>}
     <Link to="/app" className="block mt-6 text-brand-blue">Retour aux consultations</Link>
   </main></div>;
 }
@@ -65,6 +75,7 @@ function Workspace({ initial }: { initial: Consultation }) {
   const [pending, setPending] = useState(false);
   const [operationError, setOperationError] = useState<string | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
+  const recovering = needsLogin || failureStatus === 401;
   const [remoteConflict, setRemoteConflict] = useState<Consultation | null>(null);
   const [correction, setCorrection] = useState<ReportDraft | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -73,6 +84,7 @@ function Workspace({ initial }: { initial: Consultation }) {
   const [reviewedTranscript, setReviewedTranscript] = useState<string | null>(null);
   const reviewed = reviewedTranscript !== null && reviewedTranscript === text;
   const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [leaveAttempt, setLeaveAttempt] = useState(0);
   const action = useRef<Promise<void> | null>(null);
   const reportDirtyRef = useRef(reportDirty);
   const editReport = (next: ReportDraft | null) => {
@@ -83,7 +95,6 @@ function Workspace({ initial }: { initial: Consultation }) {
   };
   const unsaved = dirty || status === 'saving' || speechActive || pending || reportDirty;
   const blocker = useBlocker(unsaved);
-  const transitionStarted = useRef(false);
 
   const flush = useCallback(async () => {
     let speechError: unknown;
@@ -102,20 +113,32 @@ function Workspace({ initial }: { initial: Consultation }) {
   }, [unsaved]);
 
   useEffect(() => {
-    if (blocker.state !== 'blocked') { transitionStarted.current = false; return; }
-    if (transitionStarted.current) return;
-    transitionStarted.current = true;
+    if (blocker.state !== 'blocked' || locked || recovering) return;
+    let active = true;
     const proceed = blocker.proceed;
-    if (reportDirtyRef.current) { setLeaveError('Les modifications du compte rendu ne sont pas encore validées.'); return; }
     void (async () => {
       try {
         await action.current;
+        if (!active) return;
+        if (reportDirtyRef.current && leaveAttempt === 0) {
+          setLeaveError('Les modifications du compte rendu ne sont pas encore validées.');
+          return;
+        }
         await flush();
-        if (reportDirtyRef.current) { setLeaveError('Les modifications du compte rendu ne sont pas encore validées.'); return; }
-        proceed();
-      } catch (cause) { setLeaveError(errorMessage(cause)); }
+        if (active) proceed();
+      } catch (cause) {
+        if (active) setLeaveError(errorMessage(cause));
+      }
     })();
-  }, [blocker, flush]);
+    // Escape, a newer navigation, or unmount can supersede an in-flight save.
+    return () => { active = false; };
+  }, [blocker, flush, leaveAttempt, locked, recovering]);
+
+  const stay = () => {
+    setLeaveError(null);
+    setLeaveAttempt(0);
+    blocker.reset?.();
+  };
 
   const run = (task: () => Promise<void>) => {
     if (action.current) return;
@@ -148,14 +171,21 @@ function Workspace({ initial }: { initial: Consultation }) {
     editReport(null);
   });
   const buttonStyle = 'glass-action disabled:opacity-50';
+  const synced = !locked && !recovering && !pending && !dirty && status === 'idle';
+  const printable = synced && consultation.validatedReport?.sourceTranscript === text;
 
-  return <div className="min-h-screen flex flex-col"><Navbar /><main className="flex-1 p-4 sm:p-6 md:p-10 max-w-7xl [overflow-wrap:anywhere] mx-auto w-full">
+  return <>
+    {/* Browser print shortcut must never include the draft or private notes. */}
+    <article aria-hidden="true" className="hidden print:block whitespace-pre-wrap [overflow-wrap:anywhere] text-[11pt] leading-relaxed">
+      {printable ? asText(exportValidatedReport(consultation)) : 'Aucun compte rendu validé disponible pour impression.'}
+    </article>
+    <div className="min-h-screen flex flex-col print:hidden"><Navbar /><main className="flex-1 p-4 sm:p-6 md:p-10 max-w-7xl [overflow-wrap:anywhere] mx-auto w-full">
     <Link to="/app" className="inline-flex text-sm text-slate-600 hover:text-brand-blue mb-4">Retour aux consultations</Link>
     <PageHeader title={`Consultation — ${patientDisplayName(consultation.patient)}`} subtitle={CONSULTATION_TYPE_LABELS[consultation.consultationType]} />
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
       <section className="lg:col-span-5 min-w-0 glass-panel p-4 sm:p-6 flex flex-col gap-5 self-start" aria-labelledby="observations-title">
         <h2 id="observations-title" className="text-lg font-bold">Observations</h2>
-        {!locked && (capabilities.serverSpeech
+        {!locked && !recovering && (capabilities.serverSpeech
           ? <AudioImport ref={attachRecorder} onFinalSegment={draft.append} onActivityChange={setSpeechActive} disabled={pending} />
           : capabilities.speech
             ? <RecorderPanel ref={attachRecorder} onFinalSegment={draft.append} onActivityChange={setSpeechActive} disabled={pending} />
@@ -189,10 +219,11 @@ function Workspace({ initial }: { initial: Consultation }) {
           draft={report}
           modified={reportDirty}
           ai={capabilities.ai}
-          pending={pending || status === 'conflict' || locked}
+          pending={pending || status === 'conflict' || locked || recovering}
+          synced={synced}
           generating={generating}
           reviewed={reviewed}
-          error={operationError}
+          error={error === operationError ? null : operationError}
           onEdit={editReport}
           onReview={(value) => setReviewedTranscript(value ? text : null)}
           onValidate={validate}
@@ -200,15 +231,16 @@ function Workspace({ initial }: { initial: Consultation }) {
         />
       </div>
     </div>
-    {(needsLogin || failureStatus === 401) && <SessionRecovery username={owner.username} onSuccess={() => { setNeedsLogin(false); setOperationError(null); if (draft.getSnapshot().failureStatus === 401) run(flush); }} />}
-    {blocker.state === 'blocked' && <Dialog labelledBy="leave-title" onEscape={() => { setLeaveError(null); blocker.reset(); }}>
+    {recovering && <SessionRecovery username={owner.username} onSuccess={() => { setNeedsLogin(false); setOperationError(null); if (draft.getSnapshot().failureStatus === 401) run(flush); }} />}
+    {blocker.state === 'blocked' && !recovering && <Dialog labelledBy="leave-title" onEscape={stay}>
       <h2 id="leave-title" className="font-bold text-lg mb-3">Quitter la consultation</h2>
       <p role={leaveError ? 'alert' : 'status'} className="text-sm mb-4">{leaveError || 'Finalisation de la dictée et sauvegarde des observations…'}</p>
       {leaveError && <div className="flex flex-wrap gap-3">
-        <button type="button" onClick={() => { setLeaveError(null); blocker.reset(); }} className={buttonStyle}>Rester sur la consultation</button>
-        <button type="button" onClick={() => { const proceed = blocker.proceed; void flush().then(() => proceed()).catch((cause: unknown) => setLeaveError(errorMessage(cause))); }} className="text-brand-blue text-sm">{reportDirty ? 'Sauvegarder les observations et abandonner les corrections' : 'Réessayer la sauvegarde et quitter'}</button>
+        <button type="button" onClick={stay} className={buttonStyle}>Rester sur la consultation</button>
+        <button type="button" onClick={() => { setLeaveError(null); setLeaveAttempt((value) => value + 1); }} className="text-brand-blue text-sm">{reportDirty ? 'Sauvegarder les observations et abandonner les corrections' : 'Réessayer la sauvegarde et quitter'}</button>
         <button type="button" onClick={() => { if (window.confirm('Quitter et perdre toutes les modifications non sauvegardées ?')) { draft.dispose(); blocker.proceed(); } }} className="text-red-700 text-sm">Quitter sans sauvegarder</button>
       </div>}
     </Dialog>}
-  </main></div>;
+    </main></div>
+  </>;
 }

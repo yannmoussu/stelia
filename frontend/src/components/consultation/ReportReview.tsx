@@ -13,6 +13,7 @@ interface Props {
   modified: boolean;
   ai: boolean;
   pending: boolean;
+  synced: boolean;
   generating: boolean;
   reviewed: boolean;
   error: string | null;
@@ -26,7 +27,7 @@ const primary = 'glass-action disabled:opacity-50';
 const secondary = 'text-brand-blue text-sm font-medium disabled:opacity-50';
 
 export function ReportReview({
-  consultation, userId, text, draft, modified, ai, pending, generating, reviewed, error, onEdit, onReview, onValidate, onGenerate,
+  consultation, userId, text, draft, modified, ai, pending, synced, generating, reviewed, error, onEdit, onReview, onValidate, onGenerate,
 }: Props) {
   const edited = useRef(new Set<string>());
   const { validatedReport: validated, reportHistory } = consultation;
@@ -85,9 +86,9 @@ export function ReportReview({
       <h3 className="font-semibold mb-2">{outdated ? 'Compte rendu précédemment validé' : 'Compte rendu validé'}</h3>
       <p className="text-sm text-slate-600 mb-3">Version {validated.version} · {new Date(validated.reviewedAt).toLocaleString('fr-FR')}.{outdated
         ? ' Les observations ont changé. Ce compte rendu reste associé à leur version précédente.'
-        : ' Seul ce compte rendu est inclus dans l’export.'}</p>
+        : synced ? ' Seul ce compte rendu est inclus dans l’export.' : ' Export disponible après synchronisation.'}</p>
       <MedicalReportEditor data={validated.data} idPrefix="validated-report" />
-      {!outdated && <ReportExport key={validated.id} userId={userId} consultation={consultation} />}
+      {!outdated && synced && <ReportExport key={validated.id} userId={userId} consultation={consultation} />}
     </div>}
     {reportHistory.length > 0 && <div className="mt-6 border-t border-slate-200 pt-4">
       <h3 className="font-semibold mb-3">Historique des versions</h3>

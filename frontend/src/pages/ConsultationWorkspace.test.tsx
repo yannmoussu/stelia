@@ -131,6 +131,32 @@ describe('workspace data safety', () => {
     expect(textInput().value).toBe('Dossier B');
     expect(consultationService.saveTranscript).not.toHaveBeenCalled();
   });
+  it('retries a direct consultation link with the initial identity after an expired session', async () => {
+    vi.mocked(consultationService.getConsultation).mockRejectedValueOnce(new ApiError('Session expirée', 401));
+    auth.login.mockResolvedValue(undefined);
+    renderWorkspace();
+    expect(await screen.findByLabelText('Identifiant')).toHaveProperty('value', 'alice');
+    await userEvent.type(screen.getByLabelText('Mot de passe'), 'secret');
+    await userEvent.click(screen.getByRole('button', { name: 'Se connecter' }));
+    expect(await screen.findByLabelText('Observations et transcription')).toHaveProperty('value', server.transcript);
+    expect(consultationService.getConsultation).toHaveBeenLastCalledWith(consultationId, userId, expect.any(AbortSignal));
+  });
+
+  it('respects cancelled navigation when a slow save eventually succeeds', async () => {
+    const reply = deferred<Consultation>();
+    vi.mocked(consultationService.saveTranscript).mockReturnValueOnce(reply.promise);
+    renderWorkspace();
+    await screen.findByLabelText('Observations et transcription');
+    fireEvent.change(textInput(), { target: { value: 'Rester ici' } });
+    await userEvent.click(screen.getByRole('link', { name: 'Retour aux consultations' }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    await act(async () => { reply.resolve(consultationFixture({ revision: 2, transcript: 'Rester ici' })); await reply.promise; });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Consultations destination')).toBeNull();
+    expect(textInput().value).toBe('Rester ici');
+  });
+
   it('distinguishes not-found dossiers from network failures and offers retry', async () => {
     vi.mocked(consultationService.getConsultation).mockRejectedValueOnce(new ApiError('Connexion impossible', 0));
     renderWorkspace(); expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Connexion impossible');
@@ -315,9 +341,14 @@ describe('workspace data safety', () => {
     expect(screen.getByText('Version initiale')).toBeTruthy();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Copier le texte' })).toHaveLength(1);
+    const print = document.querySelector('article');
+    expect(print?.textContent).toContain('Version initiale corrigée');
+    expect(print?.textContent).not.toContain(server.notes);
+    expect(print?.textContent).not.toContain(server.transcript);
     fireEvent.change(textInput(), { target: { value: 'Autre texte' } });
     expect(screen.queryByRole('button', { name: 'Copier le texte' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Corriger la version validée' })).toBeNull();
+    expect(print?.textContent).not.toContain('Version initiale corrigée');
   });
 
   it('locks session recovery to the original account and keeps the draft until its save succeeds', async () => {

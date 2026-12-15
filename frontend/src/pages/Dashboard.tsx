@@ -54,7 +54,7 @@ export function Dashboard() {
     return words.every((word) => name.includes(word));
   });
 
-  return <div className="min-h-screen flex flex-col"><Navbar /><main className="flex-1 px-4 py-8 sm:px-6 md:p-10 max-w-5xl mx-auto w-full">
+  return <div className="min-h-screen flex flex-col print:hidden"><Navbar /><main className="flex-1 px-4 py-8 sm:px-6 md:p-10 max-w-5xl mx-auto w-full">
     <PageHeader title="Mes consultations" subtitle="Reprenez une saisie ou retrouvez un compte rendu validé.">
       <Link to="/consultation/new" className="glass-action justify-center"><Plus size={18} aria-hidden="true" />Nouvelle consultation</Link>
     </PageHeader>

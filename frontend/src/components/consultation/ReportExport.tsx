@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ClipboardCopy, Printer } from 'lucide-react';
 import type { Consultation } from '@stelia/contracts';
-import { measure } from '../../features/measure';
+import { measureConsultation } from '../../features/measure';
 import { asText, exportValidatedReport } from '../../domain/reportExport';
 
 function printReport(report: ReturnType<typeof exportValidatedReport>) {
@@ -13,6 +13,10 @@ function printReport(report: ReturnType<typeof exportValidatedReport>) {
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;height:1100px;border:0;';
   document.body.append(frame);
+  // Some browsers open the system dialog asynchronously. Keep the document
+  // until printing finishes, with a fallback if the event is never delivered.
+  const timeout = window.setTimeout(() => frame.remove(), 60_000);
+  const cleanup = () => { window.clearTimeout(timeout); frame.remove(); };
   try {
     const page = frame.contentDocument;
     const target = frame.contentWindow;
@@ -39,26 +43,33 @@ function printReport(report: ReturnType<typeof exportValidatedReport>) {
       add('h2', section.label);
       section.lines.forEach((text) => add('p', text));
     }
+    target.addEventListener('afterprint', cleanup, { once: true });
     target.print();
-  } finally { frame.remove(); }
+    return cleanup;
+  } catch (cause) {
+    cleanup();
+    throw cause;
+  }
 }
 
 export function ReportExport({ consultation, userId }: { consultation: Consultation; userId: string }) {
   const [feedback, setFeedback] = useState('');
+  const pendingPrint = useRef<(() => void) | null>(null);
+  useEffect(() => () => { pendingPrint.current?.(); }, []);
   async function copy() {
     try {
       await navigator.clipboard.writeText(asText(exportValidatedReport(consultation)));
       setFeedback('Compte rendu validé copié.');
-      measure(userId, 'export');
+      measureConsultation(userId, consultation.id, 'export');
     } catch { setFeedback('Copie indisponible. Vous pouvez imprimer le compte rendu.'); }
   }
   function print() {
     setFeedback('');
     try {
-      printReport(exportValidatedReport(consultation));
-      measure(userId, 'export');
-    }
-    catch { setFeedback('Impression indisponible dans ce navigateur.'); }
+      pendingPrint.current?.();
+      pendingPrint.current = printReport(exportValidatedReport(consultation));
+      measureConsultation(userId, consultation.id, 'export');
+    } catch { setFeedback('Impression indisponible dans ce navigateur.'); }
   }
   const style = 'inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-brand-blue hover:border-brand-blue';
   return <div className="mt-4">

@@ -8,7 +8,7 @@ import { AppError } from '../api/errors.js';
 const topic = z.enum(['billing','incident','account','export','speech','other']);
 const ticket = z.strictObject({topic});
 const metric = z.strictObject({
-  event:z.enum(['start','export','correction','help','resolved','checkout']),
+  event:z.enum(['start','export','first_export','correction','help','resolved','checkout']),
   seconds:z.number().int().min(0).max(86400).optional(),
 });
 
