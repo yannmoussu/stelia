@@ -25,7 +25,8 @@ const appRoutes = [{
     { path: '/login', element: <Login /> },
     { path: '/logout', element: <Logout /> },
     { element: <Protected />, children: [
-      { path: '/', element: <Dashboard /> },
+      { path: '/', element: <Navigate to="/app" replace /> },
+      { path: '/app', element: <Dashboard /> },
       { path: '/consultation/new', element: <NewConsultation /> },
       { path: '/consultation/:id', element: <ConsultationWorkspace /> },
     ] },

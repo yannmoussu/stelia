@@ -3,8 +3,9 @@ import type { Consultation } from '@stelia/contracts';
 import { TranscriptDraft } from '../domain/TranscriptDraft';
 import { consultationService } from '../services/consultationService';
 
-export function useConsultationDraft(initial: Consultation) {
-  const [draft] = useState(() => new TranscriptDraft(initial, consultationService.saveTranscript));
+export function useConsultationDraft(initial: Consultation, userId: string, locked: boolean) {
+  const [draft] = useState(() => new TranscriptDraft(initial,
+    (id, input, signal) => consultationService.saveTranscript(id, input, userId, signal)));
   const lifecycleRef = useRef({ version: 0 });
   useEffect(() => {
     const lifecycle = lifecycleRef.current;
@@ -13,9 +14,9 @@ export function useConsultationDraft(initial: Consultation) {
   }, [draft]);
   const state = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
   useEffect(() => {
-    if (!state.dirty || state.status !== 'idle') return;
+    if (locked || !state.dirty || state.status !== 'idle') return;
     const timer = window.setTimeout(() => { void draft.save().catch(() => undefined); }, 600);
     return () => window.clearTimeout(timer);
-  }, [draft, state.dirty, state.status, state.text]);
+  }, [draft, locked, state.dirty, state.status, state.text]);
   return { ...state, draft };
 }

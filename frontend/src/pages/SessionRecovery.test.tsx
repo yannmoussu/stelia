@@ -6,17 +6,19 @@ import { Dashboard } from './Dashboard';
 import { NewConsultation } from './NewConsultation';
 import { ConsultationWorkspace } from './ConsultationWorkspace';
 import { consultationService } from '../services/consultationService';
+import { measure } from '../features/measure';
 import { ApiError } from '../services/http';
-import { consultationFixture } from '../test/fixtures';
+import { consultationFixture, secondConsultationId, userId } from '../test/fixtures';
 
 const auth = vi.hoisted(() => ({ login: vi.fn() }));
+vi.mock('../features/measure', () => ({ measure: vi.fn() }));
 vi.mock('../auth/context', () => ({ useAuth: () => ({ session: { user: { id: '123e4567-e89b-42d3-a456-426614174002', username: 'alice' } }, login: auth.login }) }));
 vi.mock('../services/consultationService', () => ({ consultationService: { getConsultations: vi.fn(), createConsultation: vi.fn(), getConsultation: vi.fn(), saveTranscript: vi.fn(), structure: vi.fn(), review: vi.fn() } }));
 
 beforeEach(() => { vi.clearAllMocks(); auth.login.mockResolvedValue(undefined); });
 function mount(path: string) {
   const router = createMemoryRouter([
-    { path: '/', element: <Dashboard /> },
+    { path: '/app', element: <Dashboard /> },
     { path: '/consultation/new', element: <NewConsultation /> },
     { path: '/consultation/:id', element: <ConsultationWorkspace /> },
   ], { initialEntries: [path] });
@@ -31,11 +33,31 @@ async function reconnect() {
 }
 describe('session recovery outside the editor', () => {
   it('reconnects and retries the dashboard after 401 instead of presenting an empty list', async () => {
-    vi.mocked(consultationService.getConsultations).mockRejectedValueOnce(new ApiError('Session expirée', 401)).mockResolvedValueOnce([]);
-    mount('/'); await reconnect();
+    vi.mocked(consultationService.getConsultations).mockRejectedValueOnce(new ApiError('Session expirée', 401)).mockResolvedValueOnce({ items: [], nextCursor: null });
+    mount('/app'); await reconnect();
     expect(await screen.findByText('Aucune consultation. Créez votre première consultation pour commencer.')).toBeTruthy();
     expect(consultationService.getConsultations).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('keeps pages on retry and filters the merged summaries by name without duplicating an updated record', async () => {
+    const first = consultationFixture();
+    const next = consultationFixture({ id: secondConsultationId, patient: { nom: 'Durand', prenom: 'Léa', date_naissance: null } });
+    vi.mocked(consultationService.getConsultations)
+      .mockResolvedValueOnce({ items: [first], nextCursor: 'suite' })
+      .mockRejectedValueOnce(new ApiError('Session expirée', 401))
+      .mockResolvedValueOnce({ items: [{ ...first, status: 'completed' }, next], nextCursor: null });
+    mount('/app');
+    await userEvent.click(await screen.findByRole('button', { name: 'Charger la suite' }));
+    await reconnect();
+    expect(await screen.findByText('Léa Durand')).toBeTruthy();
+    expect(screen.getAllByText('Alice Martin')).toHaveLength(1);
+    expect(screen.getByText('Validé')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Charger la suite' })).toBeNull();
+    expect(consultationService.getConsultations).toHaveBeenLastCalledWith(userId, 'suite', expect.any(AbortSignal));
+    await userEvent.type(screen.getByRole('searchbox'), 'durand lea');
+    expect(screen.queryByText('Alice Martin')).toBeNull();
+    expect(screen.getByText('Léa Durand')).toBeTruthy();
+    expect(consultationService.getConsultations).toHaveBeenCalledTimes(3);
   });
   it('preserves creation fields across expiry and displays the complete created dossier after retry', async () => {
     vi.mocked(consultationService.createConsultation).mockRejectedValueOnce(new ApiError('Session expirée', 401)).mockImplementationOnce(async (input) => consultationFixture({ patient: input.patient, consultationDate: input.consultationDate, consultationType: input.consultationType, notes: input.notes || '' }));
@@ -56,6 +78,8 @@ describe('session recovery outside the editor', () => {
     expect(screen.getByText('1980-04-05')).toBeTruthy();
     expect(screen.getByText('Notes préservées')).toBeTruthy();
     expect(consultationService.createConsultation).toHaveBeenCalledTimes(2);
+    expect(measure).toHaveBeenCalledExactlyOnceWith(userId, 'start');
+    expect(vi.mocked(consultationService.createConsultation).mock.calls[1]?.[1]).toBe(userId);
     expect(vi.mocked(consultationService.createConsultation).mock.calls[1]?.[0]).toMatchObject({ patient: { nom: 'Durand', prenom: 'Bob', date_naissance: '1980-04-05' }, consultationType: 'follow_up', notes: 'Notes préservées' });
   });
 });

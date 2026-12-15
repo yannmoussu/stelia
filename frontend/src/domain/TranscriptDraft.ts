@@ -61,7 +61,8 @@ export class TranscriptDraft {
         this.publish({ ...this.snapshot, consultation: result, dirty: this.snapshot.text !== result.transcript, status: 'idle', error: null, failureStatus: null });
       } catch (cause) {
         if (signal.aborted) return;
-        this.publish({ ...this.snapshot, status: cause instanceof ApiError && cause.status === 409 ? 'conflict' : 'error', error: errorMessage(cause), failureStatus: cause instanceof ApiError ? cause.status : null });
+        const conflict = cause instanceof ApiError && cause.status === 409 && cause.code !== 'ACCOUNT_CHANGED';
+        this.publish({ ...this.snapshot, status: conflict ? 'conflict' : 'error', error: errorMessage(cause), failureStatus: cause instanceof ApiError ? cause.status : null });
         throw cause;
       }
     }

@@ -4,36 +4,39 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyMedicalReport, type Consultation, type Session } from '@stelia/contracts';
+import { CapabilityContext, unavailable } from '../features/capabilities';
 import { ConsultationWorkspace } from './ConsultationWorkspace';
 import { consultationService } from '../services/consultationService';
+import { measure } from '../features/measure';
 import { ApiError } from '../services/http';
 import { consultationFixture, consultationId, deferred, secondConsultationId, userId } from '../test/fixtures';
 import { FakeRecognition } from '../speech/testHelpers';
 
 const auth = vi.hoisted(() => ({
   session: { user: { id: '123e4567-e89b-42d3-a456-426614174002', username: 'alice' } },
-  listeners: new Set<() => void>(), login: vi.fn(),
+  locked: false, listeners: new Set<() => void>(), login: vi.fn(),
 }));
 vi.mock('../auth/context', async () => {
   const { useSyncExternalStore } = await import('react');
   return { useAuth: () => {
     const session = useSyncExternalStore((listener) => { auth.listeners.add(listener); return () => { auth.listeners.delete(listener); }; }, () => auth.session);
-    return { session, login: auth.login, logout: vi.fn(), loading: false, error: null, retry: vi.fn() };
+    return { session, locked: auth.locked, login: auth.login, logout: vi.fn(), loading: false, error: null, retry: vi.fn() };
   } };
 });
+vi.mock('../features/measure', () => ({ measure: vi.fn() }));
 vi.mock('../services/consultationService', () => ({ consultationService: {
   getConsultation: vi.fn(), saveTranscript: vi.fn(), structure: vi.fn(), review: vi.fn(),
 } }));
 
 const recognitions: FakeRecognition[] = [];
 let server: Consultation;
-function renderWorkspace(path = `/consultation/${consultationId}`, strict = false) {
+function renderWorkspace(path = `/consultation/${consultationId}`, strict = false, capabilities = { ...unavailable, ai: true, speech: true }) {
   const router = createMemoryRouter([
     { path: '/consultation/:id', element: <ConsultationWorkspace /> },
-    { path: '/', element: <h1>Consultations destination</h1> },
+    { path: '/app', element: <h1>Consultations destination</h1> },
     { path: '/logout', element: <h1>Déconnexion destination</h1> },
   ], { initialEntries: [path] });
-  const tree = <RouterProvider router={router} />;
+  const tree = <CapabilityContext.Provider value={capabilities}><RouterProvider router={router} /></CapabilityContext.Provider>;
   render(strict ? <StrictMode>{tree}</StrictMode> : tree);
   return router;
 }
@@ -48,6 +51,7 @@ function setSession(session: Session) { act(() => { auth.session = session; auth
 
 beforeEach(() => {
   vi.clearAllMocks(); recognitions.length = 0;
+  auth.locked = false;
   auth.session = { user: { id: userId, username: 'alice' } };
   server = consultationFixture();
   vi.mocked(consultationService.getConsultation).mockImplementation(async (id) => id === secondConsultationId ? consultationFixture({ id, patient: { nom: 'Durand', prenom: 'Bob', date_naissance: null }, transcript: 'Dossier B' }) : server);
@@ -135,9 +139,42 @@ describe('workspace data safety', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     expect(await screen.findByText('Consultation introuvable')).toBeTruthy();
   });
+  it('stops dictation on account lock without losing the text or starting another session', async () => {
+    renderWorkspace();
+    const mic = await startSpeech();
+    act(() => { mic.result([['Saisie privée', true]]); });
+    auth.locked = true;
+    setSession({ ...auth.session });
+    expect(mic.abort).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Commencer la dictée' })).toBeNull();
+    expect(textInput().value).toContain('Saisie privée');
+    auth.locked = false;
+    setSession({ ...auth.session });
+    expect(screen.getByRole('button', { name: 'Commencer la dictée' })).toBeTruthy();
+    expect(recognitions).toHaveLength(1);
+    expect(textInput().value).toContain('Saisie privée');
+  });
+
+  it.each([
+    { ai: false, speech: false, serverSpeech: false },
+    { ai: true, speech: false, serverSpeech: false },
+    { ai: false, speech: true, serverSpeech: false },
+    { ai: false, speech: false, serverSpeech: true },
+  ])('keeps manual entry available when capabilities are %o', async (flags) => {
+    renderWorkspace(undefined, false, { ...unavailable, ...flags });
+    await screen.findByLabelText('Observations et transcription');
+    expect(Boolean(screen.queryByRole('button', { name: 'Commencer la dictée' }))).toBe(flags.speech);
+    expect(Boolean(screen.queryByRole('button', { name: 'Importer un WAV' }))).toBe(flags.serverSpeech);
+    expect(Boolean(screen.queryByRole('button', { name: 'Générer une proposition' }))).toBe(flags.ai);
+    expect(recognitions).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Rédiger manuellement' }));
+    expect(screen.getByLabelText('Synthèse clinique')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copier le texte' })).toBeNull();
+  });
+
   it('keeps a previously validated report unchanged when IA generation fails', async () => {
     const data = createEmptyMedicalReport(); data.conclusion.synthese_clinique = 'Conclusion déjà validée';
-    server = consultationFixture({ validatedReport: { schemaVersion: '1.0', data, sourceTranscript: 'Observations existantes', sourceRevision: 1, generatedAt: '2026-10-12T10:00:00.000Z', reviewedAt: '2026-10-12T10:01:00.000Z', provider: 'manual', model: 'human' }, status: 'completed' });
+    server = consultationFixture({ validatedReport: { id: secondConsultationId, amendmentOf: null, proposalId: null, version: 1, schemaVersion: '1.0', data, sourceTranscript: 'Observations existantes', sourceRevision: 1, generatedAt: '2026-10-12T10:00:00.000Z', reviewedAt: '2026-10-12T10:01:00.000Z', provider: 'manual', model: 'human' }, status: 'completed' });
     vi.mocked(consultationService.structure).mockRejectedValue(new ApiError('Service IA non configuré', 503));
     renderWorkspace(); await screen.findByLabelText('Observations et transcription');
     await userEvent.click(screen.getByRole('button', { name: 'Générer une proposition' }));
@@ -219,6 +256,70 @@ describe('workspace data safety', () => {
     await waitFor(() => expect(consultationService.review).toHaveBeenCalledTimes(2));
     expect(vi.mocked(consultationService.review).mock.calls[1]?.[1]).toMatchObject({ expectedRevision: 7, data: { conclusion: { synthese_clinique: 'Correction locale' } } });
   });
+  it('does not reattribute corrections to a later proposal even if the observations are identical', async () => {
+    const proposal = {
+      id: consultationId, schemaVersion: '1.0' as const, data: createEmptyMedicalReport(),
+      generatedAt: server.updatedAt, sourceTranscript: server.transcript, sourceRevision: 1, provider: 'fake', model: 'test',
+    };
+    server = consultationFixture({ revision: 2, reportProposal: proposal });
+    vi.mocked(consultationService.review).mockRejectedValueOnce(new ApiError('Révision modifiée', 409, 'REVISION_CONFLICT'))
+      .mockResolvedValueOnce(consultationFixture({ revision: 4 }));
+    renderWorkspace();
+    await userEvent.type(await screen.findByLabelText('Synthèse clinique'), 'Correction de la première');
+    expect(measure).toHaveBeenCalledExactlyOnceWith(userId, 'correction');
+    await userEvent.click(screen.getByRole('checkbox'));
+    await userEvent.click(screen.getByRole('button', { name: 'Valider le compte rendu' }));
+    const firstCommand = vi.mocked(consultationService.review).mock.calls[0]?.[1];
+    expect(firstCommand).toMatchObject({ source: 'proposal', proposalId: proposal.id, expectedRevision: 2 });
+    server = { ...server, revision: 3, reportProposal: { ...proposal, id: secondConsultationId, sourceRevision: 2 } };
+    await userEvent.click(await screen.findByRole('button', { name: 'Comparer la version serveur' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Utiliser cette révision et sauvegarder mon texte' }));
+    expect(screen.getByLabelText('Synthèse clinique')).toHaveProperty('value', 'Correction de la première');
+    expect(screen.getByRole('checkbox')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Valider le compte rendu' })).toHaveProperty('disabled', true);
+    await userEvent.click(screen.getByRole('button', { name: 'Reprendre en rédaction manuelle' }));
+    expect(screen.getByRole('checkbox')).toHaveProperty('checked', false);
+    await userEvent.click(screen.getByRole('checkbox'));
+    await userEvent.click(screen.getByRole('button', { name: 'Valider le compte rendu' }));
+    expect(vi.mocked(consultationService.review).mock.calls[1]?.[1]).toEqual({
+      source: 'manual', data: firstCommand.data, expectedRevision: 3,
+    });
+  });
+
+  it('amends only the current validated version and restores a single active report with its history', async () => {
+    const data = createEmptyMedicalReport();
+    data.conclusion.synthese_clinique = 'Version initiale';
+    const validatedReport = {
+      id: consultationId, schemaVersion: '1.0' as const, data, generatedAt: server.updatedAt,
+      sourceTranscript: server.transcript, sourceRevision: 1, provider: 'manual', model: 'human',
+      amendmentOf: null, proposalId: null, version: 1, reviewedAt: server.updatedAt,
+    };
+    server = consultationFixture({ revision: 2, validatedReport, status: 'completed' });
+    vi.mocked(consultationService.review).mockImplementationOnce(async (_id, input) => ({
+      ...server, revision: 3, reportHistory: [validatedReport],
+      validatedReport: { ...validatedReport, id: secondConsultationId, version: 2, data: input.data, amendmentOf: validatedReport.id },
+    }));
+    renderWorkspace();
+    await userEvent.click(await screen.findByRole('button', { name: 'Corriger la version validée' }));
+    const field = screen.getByLabelText('Synthèse clinique');
+    expect(field).toHaveProperty('value', 'Version initiale');
+    await userEvent.type(field, ' corrigée');
+    expect(measure).toHaveBeenCalledExactlyOnceWith(userId, 'correction');
+    await userEvent.click(screen.getByRole('checkbox'));
+    await userEvent.click(screen.getByRole('button', { name: 'Valider le compte rendu' }));
+    expect(vi.mocked(consultationService.review).mock.calls[0]?.[1]).toMatchObject({
+      source: 'amendment', amendmentOf: validatedReport.id, expectedRevision: 2,
+    });
+    expect(await screen.findByText('Historique des versions')).toBeTruthy();
+    expect(screen.getByText('Version initiale corrigée')).toBeTruthy();
+    expect(screen.getByText('Version initiale')).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Copier le texte' })).toHaveLength(1);
+    fireEvent.change(textInput(), { target: { value: 'Autre texte' } });
+    expect(screen.queryByRole('button', { name: 'Copier le texte' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Corriger la version validée' })).toBeNull();
+  });
+
   it('locks session recovery to the original account and keeps the draft until its save succeeds', async () => {
     vi.mocked(consultationService.saveTranscript).mockRejectedValueOnce(new ApiError('Session expirée', 401));
     auth.login.mockResolvedValue(undefined);
@@ -241,6 +342,6 @@ describe('workspace data safety', () => {
     fireEvent.change(textInput(), { target: { value: 'StrictMode observations' } });
     await userEvent.click(screen.getByRole('button', { name: 'Sauvegarder' }));
     await waitFor(() => expect(server.transcript).toBe('StrictMode observations'));
-    expect(vi.mocked(consultationService.saveTranscript).mock.calls[0]?.[2]?.aborted).toBe(false);
+    expect(vi.mocked(consultationService.saveTranscript).mock.calls[0]?.[3]?.aborted).toBe(false);
   });
 });

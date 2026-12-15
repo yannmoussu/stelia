@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useParams } from 'react-router-dom';
-import { createEmptyMedicalReport, patientDisplayName, CONSULTATION_TYPE_LABELS, type Consultation, type MedicalReport } from '@stelia/contracts';
+import { patientDisplayName, CONSULTATION_TYPE_LABELS, type Consultation } from '@stelia/contracts';
+import { currentProposal, reviewCommand, type ReportDraft } from '../domain/reportDraft';
+import { ReportReview } from '../components/consultation/ReportReview';
+import { useCapabilities } from '../features/capabilities';
+import { AudioImport } from '../features/AudioImport';
 import { Dialog } from '../components/common/Dialog';
 import { Navbar } from '../components/layout/Navbar';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -17,11 +21,11 @@ import { SessionRecovery } from '../auth/SessionRecovery';
 export function ConsultationWorkspace() {
   const { id } = useParams<{ id: string }>();
   const { session } = useAuth();
-  if (!id) return <main>Identifiant de consultation manquant.</main>;
-  return <WorkspaceLoader key={`${session?.user.id}:${id}`} id={id} />;
+  if (!id || !session) return <main>Identifiant de consultation manquant.</main>;
+  return <WorkspaceLoader key={`${session.user.id}:${id}`} id={id} userId={session.user.id} />;
 }
 
-function WorkspaceLoader({ id }: { id: string }) {
+function WorkspaceLoader({ id, userId }: { id: string; userId: string }) {
   const [consultation, setConsultation] = useState<Consultation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -29,7 +33,7 @@ function WorkspaceLoader({ id }: { id: string }) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    consultationService.getConsultation(id, controller.signal)
+    consultationService.getConsultation(id, userId, controller.signal)
       .then((data) => { if (!controller.signal.aborted) setConsultation(data); })
       .catch((cause: unknown) => {
         if (controller.signal.aborted || isAbortError(cause)) return;
@@ -38,34 +42,45 @@ function WorkspaceLoader({ id }: { id: string }) {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [id, attempt]);
+  }, [id, userId, attempt]);
   if (!loading && consultation && !error && !notFound) return <Workspace initial={consultation} />;
   return <div className="min-h-screen"><Navbar /><main className="p-8 max-w-4xl mx-auto">
-    {loading ? <p role="status">Chargement de la consultation…</p> : notFound ? <h1 className="text-xl font-bold">Consultation introuvable</h1> : <p role="alert" className="text-red-600">{error}</p>}
+    {loading ? <p role="status">Chargement de la consultation…</p> : notFound ? <h1 className="text-xl font-bold">Consultation introuvable</h1> : <p role="alert" className="text-red-700">{error}</p>}
     {!loading && error && <button type="button" onClick={() => { setLoading(true); setError(null); setNotFound(false); setAttempt((value) => value + 1); }} className="mt-4 text-brand-blue">Réessayer</button>}
-    <Link to="/" className="block mt-6 text-brand-blue">Retour aux consultations</Link>
+    <Link to="/app" className="block mt-6 text-brand-blue">Retour aux consultations</Link>
   </main></div>;
 }
 
 function Workspace({ initial }: { initial: Consultation }) {
-  const { consultation, text, dirty, status, error, failureStatus, draft } = useConsultationDraft(initial);
-  const { session } = useAuth();
-  const [initialUsername] = useState(() => session!.user.username);
+  const { session, locked } = useAuth();
+  const [owner] = useState(() => session!.user);
+  const capabilities = useCapabilities();
+  const { consultation, text, dirty, status, error, failureStatus, draft } = useConsultationDraft(initial, owner.id, locked);
   const recorder = useRef<RecorderHandle>(null);
   const [speechActive, setSpeechActive] = useState(false);
+  const attachRecorder = useCallback((handle: RecorderHandle | null) => {
+    recorder.current = handle;
+    if (!handle) setSpeechActive(false);
+  }, []);
   const [pending, setPending] = useState(false);
   const [operationError, setOperationError] = useState<string | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [remoteConflict, setRemoteConflict] = useState<Consultation | null>(null);
-  const [reportData, setReportData] = useState<MedicalReport | null>(initial.reportProposal?.data || null);
-  const [reportMode, setReportMode] = useState<'proposal' | 'manual'>('proposal');
-  const [reportDirty, setReportDirty] = useState(false);
+  const [correction, setCorrection] = useState<ReportDraft | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const report = correction ?? currentProposal(consultation);
+  const reportDirty = correction !== null;
   const [reviewedTranscript, setReviewedTranscript] = useState<string | null>(null);
   const reviewed = reviewedTranscript !== null && reviewedTranscript === text;
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const action = useRef<Promise<void> | null>(null);
   const reportDirtyRef = useRef(reportDirty);
-  const markReportDirty = (value: boolean) => { reportDirtyRef.current = value; setReportDirty(value); };
+  const editReport = (next: ReportDraft | null) => {
+    reportDirtyRef.current = next !== null;
+    setCorrection(next);
+    setReviewedTranscript(null);
+    setOperationError(null);
+  };
   const unsaved = dirty || status === 'saving' || speechActive || pending || reportDirty;
   const blocker = useBlocker(unsaved);
   const transitionStarted = useRef(false);
@@ -108,46 +123,55 @@ function Workspace({ initial }: { initial: Consultation }) {
     action.current = task().catch((cause: unknown) => {
       setOperationError(errorMessage(cause));
       if (cause instanceof ApiError && cause.status === 401) setNeedsLogin(true);
-      if (cause instanceof ApiError && cause.status === 409) draft.markConflict(cause);
+      if (cause instanceof ApiError && cause.status === 409 && (!cause.code || ['REVISION_CONFLICT', 'STALE_PROPOSAL', 'STALE_AMENDMENT'].includes(cause.code))) draft.markConflict(cause);
     }).finally(() => { action.current = null; setPending(false); });
   };
   const generate = () => run(async () => {
-    await flush();
-    const current = draft.getSnapshot().consultation;
-    const result = await consultationService.structure(current.id, current.revision);
-    draft.acceptServerResult(result);
-    setReportData(result.reportProposal?.data || null); setReportMode('proposal'); markReportDirty(false); setReviewedTranscript(null);
+    setGenerating(true);
+    try {
+      await flush();
+      const current = draft.getSnapshot().consultation;
+      const result = await consultationService.structure(current.id, current.revision, owner.id);
+      draft.acceptServerResult(result);
+      editReport(null);
+    } finally { setGenerating(false); }
   });
   const validate = () => run(async () => {
-    if (!reportData || !reviewed || !reportData.conclusion.synthese_clinique?.trim()) throw new Error('Renseignez une synthèse clinique et confirmez la relecture avant de valider.');
+    if (!report || !reviewed || !report.data.conclusion.synthese_clinique?.trim()) {
+      throw new Error('Renseignez une synthèse clinique et confirmez la relecture avant de valider.');
+    }
     await flush();
     const current = draft.getSnapshot().consultation;
-    if (reviewedTranscript !== draft.getSnapshot().text) { setReviewedTranscript(null); throw new Error('Les observations ont changé depuis votre relecture. Relisez-les avant de valider le compte rendu.'); }
-    const result = await consultationService.review(current.id, { expectedRevision: current.revision, data: reportData, source: reportMode });
+    const command = reviewCommand(report, current, reviewedTranscript);
+    const result = await consultationService.review(current.id, command, owner.id);
     draft.acceptServerResult(result);
-    setReportData(null); markReportDirty(false); setReviewedTranscript(null);
+    editReport(null);
   });
-  const staleProposal = reportMode === 'proposal' && consultation.reportProposal?.sourceTranscript !== text;
-  const validatedIsOld = consultation.validatedReport !== null && consultation.validatedReport.sourceTranscript !== text;
-  const buttonStyle = 'px-4 py-2 bg-brand-blue text-white text-sm rounded-md disabled:opacity-50';
+  const buttonStyle = 'glass-action disabled:opacity-50';
 
-  return <div className="min-h-screen flex flex-col bg-gray-50"><Navbar /><main className="flex-1 p-6 md:p-10 max-w-7xl mx-auto w-full">
-    <Link to="/" className="inline-flex text-sm text-gray-500 hover:text-brand-blue mb-4">Retour aux consultations</Link>
+  return <div className="min-h-screen flex flex-col"><Navbar /><main className="flex-1 p-4 sm:p-6 md:p-10 max-w-7xl [overflow-wrap:anywhere] mx-auto w-full">
+    <Link to="/app" className="inline-flex text-sm text-slate-600 hover:text-brand-blue mb-4">Retour aux consultations</Link>
     <PageHeader title={`Consultation — ${patientDisplayName(consultation.patient)}`} subtitle={CONSULTATION_TYPE_LABELS[consultation.consultationType]} />
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-      <section className="lg:col-span-5 bg-white border border-gray-200 rounded-xl p-6 shadow-sm flex flex-col gap-5 self-start" aria-labelledby="observations-title">
+      <section className="lg:col-span-5 min-w-0 glass-panel p-4 sm:p-6 flex flex-col gap-5 self-start" aria-labelledby="observations-title">
         <h2 id="observations-title" className="text-lg font-bold">Observations</h2>
-        <RecorderPanel ref={recorder} onFinalSegment={draft.append} onActivityChange={setSpeechActive} disabled={pending} />
+        {!locked && (capabilities.serverSpeech
+          ? <AudioImport ref={attachRecorder} onFinalSegment={draft.append} onActivityChange={setSpeechActive} disabled={pending} />
+          : capabilities.speech
+            ? <RecorderPanel ref={attachRecorder} onFinalSegment={draft.append} onActivityChange={setSpeechActive} disabled={pending} />
+            : <p className="text-sm text-slate-600">La dictée est désactivée. Saisissez vos observations dans le champ ci-dessous.</p>)}
+
         <TranscriptBox text={text} onChange={draft.edit} disabled={pending} />
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p role="status" className={`text-sm ${error ? 'text-red-600' : 'text-gray-500'}`}>{status === 'saving' ? 'Sauvegarde en cours…' : error ? 'Brouillon non sauvegardé' : dirty ? 'Modifications à sauvegarder' : 'Toutes les observations sont sauvegardées'}</p>
+          <p role="status" className={`text-sm ${error ? 'text-red-700' : 'text-slate-600'}`}>{status === 'saving' ? 'Sauvegarde en cours…' : error ? 'Brouillon non sauvegardé' : dirty ? 'Modifications à sauvegarder' : 'Toutes les observations sont sauvegardées'}</p>
           <button type="button" onClick={() => run(flush)} disabled={pending || status === 'saving' || (!dirty && !speechActive)} className={buttonStyle}>Sauvegarder</button>
         </div>
-        {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
+        {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
         {status === 'conflict' && <div className="border border-amber-300 bg-amber-50 p-3 rounded-md text-sm">
           <p>Le dossier a changé sur le serveur. Votre texte est conservé ici. Comparez les versions avant de sauvegarder.</p>
-          <button type="button" onClick={() => run(async () => { setRemoteConflict(await consultationService.getConsultation(consultation.id)); })} disabled={pending} className="text-brand-blue mt-2">Comparer la version serveur</button>
+          <button type="button" onClick={() => run(async () => { setRemoteConflict(await consultationService.getConsultation(consultation.id, owner.id)); })} disabled={pending} className="text-brand-blue mt-2">Comparer la version serveur</button>
           {remoteConflict && <div className="mt-3"><p className="font-semibold">Observations enregistrées sur le serveur</p><pre className="whitespace-pre-wrap text-sm max-h-60 overflow-auto mt-2">{remoteConflict.transcript || 'Aucune observation'}</pre>
+            {remoteConflict.reportProposal && <details className="mt-3"><summary className="font-medium cursor-pointer">Proposition actuelle sur le serveur</summary><MedicalReportEditor data={remoteConflict.reportProposal.data} idPrefix="conflict-proposal" /></details>}
             <p className="mt-3">Les corrections locales du compte rendu sont conservées et devront être relues avant validation.</p>{remoteConflict.validatedReport && <details className="mt-3"><summary className="font-medium cursor-pointer">Compte rendu validé sur le serveur</summary><MedicalReportEditor data={remoteConflict.validatedReport.data} idPrefix="conflict-report" /></details>}
             <div className="flex flex-col gap-2 mt-3">
               <button type="button" onClick={() => run(async () => { draft.rebaseForConfirmedSave(remoteConflict); setRemoteConflict(null); setReviewedTranscript(null); await draft.save(); })} disabled={pending} className={buttonStyle}>Utiliser cette révision et sauvegarder mon texte</button>
@@ -156,42 +180,34 @@ function Workspace({ initial }: { initial: Consultation }) {
           </div>}
         </div>}
       </section>
-      <div className="lg:col-span-7 flex flex-col gap-6">
-        <section className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm"><h2 className="text-lg font-bold mb-5">Informations patient</h2><PatientPanel consultation={consultation} /></section>
-        <section className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm" aria-labelledby="report-title">
-          <h2 id="report-title" className="text-lg font-bold mb-4">Compte rendu médical</h2>
-          <p className="text-sm text-gray-500 mb-4">La proposition doit être relue et corrigée par le professionnel avant validation.</p>
-          <div className="flex flex-wrap gap-3 mb-5">
-            <button type="button" onClick={generate} disabled={pending || reportDirty || status === 'conflict' || !text.trim()} className={buttonStyle}>{pending ? 'Traitement en cours…' : 'Générer une proposition'}</button>
-            <button type="button" onClick={() => { if (reportDirty && !window.confirm('Abandonner les corrections en cours et commencer un compte rendu manuel ?')) return; setReportData(createEmptyMedicalReport()); setReportMode('manual'); markReportDirty(true); setReviewedTranscript(null); }} disabled={pending || status === 'conflict'} className="text-brand-blue text-sm">Rédiger manuellement</button>
-            {reportDirty && <button type="button" onClick={() => { if (window.confirm('Abandonner les modifications non validées du compte rendu ?')) { setReportData(reportMode === 'proposal' ? consultation.reportProposal?.data || null : null); markReportDirty(false); setReviewedTranscript(null); } }} disabled={pending} className="text-gray-600 text-sm">{reportMode === 'proposal' ? 'Abandonner les corrections' : 'Abandonner la rédaction'}</button>}
-          </div>
-          {operationError && <p role="alert" className="text-red-600 text-sm mb-4">{operationError}</p>}
-          {reportData && <div className="space-y-4">
-            <h3 className="font-semibold">{reportMode === 'manual' ? 'Rédaction manuelle' : 'Proposition à relire'}</h3>
-            {staleProposal && <p role="alert" className="text-amber-800 text-sm">Les observations ont changé depuis cette proposition. Générez une nouvelle proposition avant de la valider.</p>}
-            <MedicalReportEditor data={reportData} disabled={pending} idPrefix="draft-report" onChange={(data) => { setReportData(data); markReportDirty(true); setReviewedTranscript(null); }} />
-            <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={reviewed} onChange={(event) => setReviewedTranscript(event.target.checked ? text : null)} disabled={pending} /><span>J’ai relu les observations et vérifié les données, les unités et la conclusion du compte rendu.</span></label>
-            <button type="button" onClick={validate} disabled={pending || !reviewed || staleProposal || status === 'conflict' || !reportData.conclusion.synthese_clinique?.trim()} className={buttonStyle}>Valider le compte rendu</button>
-            {!reportData.conclusion.synthese_clinique?.trim() && <p className="text-xs text-gray-500">Une synthèse clinique est nécessaire pour valider.</p>}
-          </div>}
-          {consultation.validatedReport && <div className="mt-6 pt-5 border-t border-gray-200">
-            <h3 className="font-semibold mb-2">{validatedIsOld ? 'Compte rendu précédemment validé' : 'Compte rendu validé'}</h3>
-            <p className="text-xs text-gray-500 mb-3">Validé le {new Date(consultation.validatedReport.reviewedAt).toLocaleString('fr-FR')}.{validatedIsOld ? ' Les observations ont changé ; ce compte rendu reste associé à leur version précédente.' : ''}</p>
-            <MedicalReportEditor data={consultation.validatedReport.data} idPrefix="validated-report" />
-          </div>}
-          {!reportData && !consultation.validatedReport && <p className="text-sm text-gray-500">Aucun compte rendu. Vous pouvez demander une proposition ou rédiger manuellement.</p>}
-        </section>
+      <div className="lg:col-span-7 min-w-0 flex flex-col gap-6">
+        <section className="glass-panel p-4 sm:p-6"><h2 className="text-lg font-bold mb-5">Informations patient</h2><PatientPanel consultation={consultation} /></section>
+        <ReportReview
+          userId={owner.id}
+          consultation={consultation}
+          text={text}
+          draft={report}
+          modified={reportDirty}
+          ai={capabilities.ai}
+          pending={pending || status === 'conflict' || locked}
+          generating={generating}
+          reviewed={reviewed}
+          error={operationError}
+          onEdit={editReport}
+          onReview={(value) => setReviewedTranscript(value ? text : null)}
+          onValidate={validate}
+          onGenerate={generate}
+        />
       </div>
     </div>
-    {(needsLogin || failureStatus === 401) && <SessionRecovery username={initialUsername} onSuccess={() => { setNeedsLogin(false); setOperationError(null); if (draft.getSnapshot().failureStatus === 401) run(flush); }} />}
+    {(needsLogin || failureStatus === 401) && <SessionRecovery username={owner.username} onSuccess={() => { setNeedsLogin(false); setOperationError(null); if (draft.getSnapshot().failureStatus === 401) run(flush); }} />}
     {blocker.state === 'blocked' && <Dialog labelledBy="leave-title" onEscape={() => { setLeaveError(null); blocker.reset(); }}>
       <h2 id="leave-title" className="font-bold text-lg mb-3">Quitter la consultation</h2>
       <p role={leaveError ? 'alert' : 'status'} className="text-sm mb-4">{leaveError || 'Finalisation de la dictée et sauvegarde des observations…'}</p>
       {leaveError && <div className="flex flex-wrap gap-3">
         <button type="button" onClick={() => { setLeaveError(null); blocker.reset(); }} className={buttonStyle}>Rester sur la consultation</button>
         <button type="button" onClick={() => { const proceed = blocker.proceed; void flush().then(() => proceed()).catch((cause: unknown) => setLeaveError(errorMessage(cause))); }} className="text-brand-blue text-sm">{reportDirty ? 'Sauvegarder les observations et abandonner les corrections' : 'Réessayer la sauvegarde et quitter'}</button>
-        <button type="button" onClick={() => { if (window.confirm('Quitter et perdre toutes les modifications non sauvegardées ?')) { draft.dispose(); blocker.proceed(); } }} className="text-red-600 text-sm">Quitter sans sauvegarder</button>
+        <button type="button" onClick={() => { if (window.confirm('Quitter et perdre toutes les modifications non sauvegardées ?')) { draft.dispose(); blocker.proceed(); } }} className="text-red-700 text-sm">Quitter sans sauvegarder</button>
       </div>}
     </Dialog>}
   </main></div>;

@@ -3,20 +3,20 @@ import { consultationService } from './consultationService';
 import { ApiError, request } from './http';
 import { ConsultationSchema } from '@stelia/contracts';
 import { waitFor } from '@testing-library/react';
-import { consultationFixture, deferred } from '../test/fixtures';
+import { consultationFixture, deferred, userId } from '../test/fixtures';
 
 afterEach(() => vi.unstubAllGlobals());
 describe('validated HTTP boundary', () => {
   it('uses same-origin API and cookie credentials with abort propagation', async () => {
     const controller = new AbortController();
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(consultationFixture()))); vi.stubGlobal('fetch', fetch);
-    const result = await consultationService.getConsultation(consultationFixture().id, controller.signal);
+    const result = await consultationService.getConsultation(consultationFixture().id, userId, controller.signal);
     expect(result.patient.nom).toBe('Martin');
     expect(fetch).toHaveBeenCalledWith(`/api/consultations/${result.id}`, expect.objectContaining({ credentials: 'include', signal: expect.any(AbortSignal) }));
   });
   it('rejects invalid responses instead of passing untyped data to pages', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'invalid', patient: null }))));
-    await expect(consultationService.getConsultation(consultationFixture().id)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    await expect(consultationService.getConsultation(consultationFixture().id, userId)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   });
   it('bounds a stalled response body by the request timeout', async () => {
     const response = new Response();
@@ -35,9 +35,9 @@ describe('validated HTTP boundary', () => {
   });
   it('keeps 404 distinct from connection errors and rejects failed saves', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Consultation introuvable' } }), { status: 404 })));
-    await expect(consultationService.saveTranscript(consultationFixture().id, { expectedRevision: 1, transcript: 'A' })).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    await expect(consultationService.saveTranscript(consultationFixture().id, { expectedRevision: 1, transcript: 'A' }, userId)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    await expect(consultationService.getConsultations()).rejects.toBeInstanceOf(ApiError);
-    await expect(consultationService.getConsultations()).rejects.toMatchObject({ status: 0, code: 'NETWORK_ERROR' });
+    await expect(consultationService.getConsultations(userId, null)).rejects.toBeInstanceOf(ApiError);
+    await expect(consultationService.getConsultations(userId, null)).rejects.toMatchObject({ status: 0, code: 'NETWORK_ERROR' });
   });
 });

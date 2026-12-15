@@ -14,10 +14,12 @@ export function TranscriptBox({ text, onChange, disabled }: TranscriptBoxProps) 
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
         rows={10}
-        className="w-full p-3 border border-gray-300 rounded-lg focus:border-brand-blue outline-none leading-relaxed"
+        autoComplete="off"
+        spellCheck={false}
+        className="w-full p-3 border border-slate-300 bg-white/75 rounded-xl focus:border-brand-blue leading-relaxed"
         placeholder="Saisissez ou dictez les observations…"
       />
-      <p className="text-xs text-gray-500">Vous pouvez corriger le texte à tout moment. Les résultats provisoires de la dictée ne sont pas sauvegardés.</p>
+      <p className="text-xs text-slate-600">Vous pouvez corriger le texte à tout moment. Seul le texte de ce champ est sauvegardé.</p>
     </div>
   );
 }

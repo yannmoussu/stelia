@@ -1,19 +1,35 @@
 import {
-  ConsultationSchema, ConsultationSummarySchema,
+  ConsultationSchema, ConsultationPageSchema,
   type CreateConsultationInput, type UpdateConsultationInput, type SaveTranscriptInput, type ReviewInput,
 } from '@stelia/contracts';
-import { z } from 'zod';
 import { request, requestWithoutResponse } from './http';
 
 const consultationPath = (id: string) => `/consultations/${encodeURIComponent(id)}`;
 
+// Bind every request to the account that owns this screen. Cookies can change in
+// another tab before the browser delivers the corresponding login notification.
+function context(userId: string, signal?: AbortSignal) {
+  return { headers: { 'X-Stelia-User': userId }, signal };
+}
+
 export const consultationService = {
-  getConsultations: (signal?: AbortSignal) => request('/consultations', z.array(ConsultationSummarySchema), { signal }),
-  getConsultation: (id: string, signal?: AbortSignal) => request(consultationPath(id), ConsultationSchema, { signal }),
-  createConsultation: (data: CreateConsultationInput, signal?: AbortSignal) => request('/consultations', ConsultationSchema, { method: 'POST', body: JSON.stringify(data), signal }),
-  updateConsultation: (id: string, data: UpdateConsultationInput, signal?: AbortSignal) => request(consultationPath(id), ConsultationSchema, { method: 'PATCH', body: JSON.stringify(data), signal }),
-  saveTranscript: (id: string, data: SaveTranscriptInput, signal?: AbortSignal) => request(`${consultationPath(id)}/transcript`, ConsultationSchema, { method: 'POST', body: JSON.stringify(data), signal }),
-  structure: (id: string, expectedRevision: number, signal?: AbortSignal) => request(`${consultationPath(id)}/structure`, ConsultationSchema, { method: 'POST', body: JSON.stringify({ expectedRevision }), signal, timeoutMs: 120_000 }),
-  review: (id: string, data: ReviewInput, signal?: AbortSignal) => request(`${consultationPath(id)}/review`, ConsultationSchema, { method: 'POST', body: JSON.stringify(data), signal }),
-  deleteConsultation: (id: string, expectedRevision: number, signal?: AbortSignal) => requestWithoutResponse(consultationPath(id), { method: 'DELETE', body: JSON.stringify({ expectedRevision }), headers: { 'Content-Type': 'application/json' }, signal }),
+  getConsultations(userId: string, cursor: string | null, signal?: AbortSignal) {
+    const query = new URLSearchParams({ limit: '30' });
+    if (cursor) query.set('cursor', cursor);
+    return request(`/consultations?${query}`, ConsultationPageSchema, context(userId, signal));
+  },
+  getConsultation: (id: string, userId: string, signal?: AbortSignal) =>
+    request(consultationPath(id), ConsultationSchema, context(userId, signal)),
+  createConsultation: (data: CreateConsultationInput, userId: string, signal?: AbortSignal) =>
+    request('/consultations', ConsultationSchema, { ...context(userId, signal), method: 'POST', body: JSON.stringify(data) }),
+  updateConsultation: (id: string, data: UpdateConsultationInput, userId: string, signal?: AbortSignal) =>
+    request(consultationPath(id), ConsultationSchema, { ...context(userId, signal), method: 'PATCH', body: JSON.stringify(data) }),
+  saveTranscript: (id: string, data: SaveTranscriptInput, userId: string, signal?: AbortSignal) =>
+    request(`${consultationPath(id)}/transcript`, ConsultationSchema, { ...context(userId, signal), method: 'POST', body: JSON.stringify(data) }),
+  structure: (id: string, expectedRevision: number, userId: string, signal?: AbortSignal) =>
+    request(`${consultationPath(id)}/structure`, ConsultationSchema, { ...context(userId, signal), method: 'POST', body: JSON.stringify({ expectedRevision }), timeoutMs: 120_000 }),
+  review: (id: string, data: ReviewInput, userId: string, signal?: AbortSignal) =>
+    request(`${consultationPath(id)}/review`, ConsultationSchema, { ...context(userId, signal), method: 'POST', body: JSON.stringify(data) }),
+  deleteConsultation: (id: string, expectedRevision: number, userId: string, signal?: AbortSignal) =>
+    requestWithoutResponse(consultationPath(id), { ...context(userId, signal), method: 'DELETE', body: JSON.stringify({ expectedRevision }) }),
 };

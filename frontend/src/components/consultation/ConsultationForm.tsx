@@ -48,7 +48,7 @@ export function ConsultationForm({ onSubmit }: ConsultationFormProps) {
       <ConsultationInformation values={values} errors={errors} onChange={change} disabled={pending} />
       {submitError && <p role="alert" className="text-red-600">{submitError}</p>}
       <div className="flex justify-end pt-6 border-t border-gray-100">
-        <button type="submit" disabled={pending} className="px-6 py-2.5 bg-brand-blue text-white font-medium rounded-md hover:bg-brand-blue-dark disabled:opacity-50">{pending ? 'Création…' : 'Créer la consultation'}</button>
+        <button type="submit" disabled={pending} className="glass-action disabled:opacity-50">{pending ? 'Création…' : 'Créer la consultation'}</button>
       </div>
     </form>
   );

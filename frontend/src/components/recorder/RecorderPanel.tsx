@@ -19,8 +19,8 @@ export const RecorderPanel = forwardRef<RecorderHandle, RecorderPanelProps>(func
   useEffect(() => { onActivityChange(isListening); }, [isListening, onActivityChange]);
 
   return (
-    <div className="border border-gray-200 rounded-lg p-5 flex flex-col items-center gap-4">
-      <p className="text-sm text-gray-500 text-center">Décrivez vos observations à haute voix. Les mots confirmés sont ajoutés au texte ci-dessous.</p>
+    <div className="border border-white bg-white/65 rounded-2xl p-4 flex flex-col items-center gap-4">
+      <p className="text-sm text-slate-600 text-center">La dictée de votre navigateur peut envoyer l’audio à un service distant. Les mots confirmés sont ajoutés à vos observations.</p>
       {!isSupported ? (
         <p className="text-sm text-gray-600">La dictée n’est pas disponible dans ce navigateur. Vous pouvez saisir vos observations ci-dessous.</p>
       ) : (
@@ -35,12 +35,12 @@ export const RecorderPanel = forwardRef<RecorderHandle, RecorderPanelProps>(func
           {isListening ? <Square size={26} fill="currentColor" aria-hidden="true" /> : <Mic size={26} aria-hidden="true" />}
         </button>
       )}
-      <p role="status" className="text-sm text-gray-500">
+      <p role="status" className="text-sm text-slate-600">
         {state === 'starting' ? 'Autorisation du microphone…' : state === 'listening' ? 'Écoute en cours…' : state === 'stopping' ? 'Finalisation de la dictée…' : ''}
       </p>
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {interimTranscript && (
-        <div className="w-full p-3 bg-gray-50 rounded-md text-sm text-gray-500">
+        <div className="w-full p-3 bg-gray-50 rounded-md text-sm text-slate-600">
           <p className="font-medium">Reconnaissance provisoire</p>
           <p>{interimTranscript}</p>
         </div>

@@ -6,7 +6,7 @@ export function consultationFixture(overrides: Partial<Consultation> = {}): Cons
   return {
     id: consultationId, patient: { nom: 'Martin', prenom: 'Alice', date_naissance: '1990-01-02' },
     consultationDate: '2026-10-12', consultationType: 'assessment', notes: 'À conserver', transcript: 'Observations existantes',
-    status: 'draft', revision: 1, createdAt: '2026-10-12T10:00:00.000Z', updatedAt: '2026-10-12T10:00:00.000Z', reportProposal: null, validatedReport: null,
+    status: 'draft', revision: 1, createdAt: '2026-10-12T10:00:00.000Z', updatedAt: '2026-10-12T10:00:00.000Z', reportProposal: null, validatedReport: null, reportHistory: [],
     ...overrides,
   };
 }
