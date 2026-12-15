@@ -35,16 +35,16 @@ afterEach(async () => {
 });
 
 async function app(options: Partial<AppOptions> = {}) {
-  const instance = await createApp({ users, databasePath: ':memory:', ...options });
+  const instance = await createApp({ users, databasePath: ':memory:', pilotMode: true, ...options });
   apps.push(instance);
   return instance;
 }
 async function login(server: FastifyInstance, username = 'alice') {
   const response = await server.inject({ method: 'POST', url: '/api/auth/login', payload: { username, password } });
   expect(response.statusCode).toBe(200);
-  SessionSchema.parse(response.json());
+  const { user } = SessionSchema.parse(response.json());
   const cookie = String(response.headers['set-cookie']).split(';')[0]!;
-  return { cookie };
+  return { cookie, 'x-stelia-user': user.id };
 }
 async function create(server: FastifyInstance, headers: { cookie: string }, transcript = '') {
   const response = await server.inject({ method: 'POST', url: '/api/consultations', headers, payload: { ...createInput, transcript } });
@@ -56,6 +56,7 @@ describe('Authentication and actual application factory', () => {
   it('keeps health public and requires authentication for consultations', async () => {
     const server = await app();
     expect((await server.inject('/health')).json()).toEqual({ status: 'ok' });
+    expect((await server.inject('/readyz')).json()).toEqual({ status: 'ready' });
     const response = await server.inject('/api/consultations');
     expect(response.statusCode).toBe(401);
     expect(response.json().error.code).toBe('UNAUTHENTICATED');
@@ -117,6 +118,47 @@ describe('Authentication and actual application factory', () => {
 });
 
 describe('Consultation contracts, identity and owner isolation', () => {
+  it('refuses creation from a stale or unbound form even if another tab has a valid session', async () => {
+    const server = await app();
+    const alice = await login(server);
+    const bob = await login(server, 'bob');
+    for (const headers of [{ cookie: bob.cookie }, { ...alice, cookie: bob.cookie }]) {
+      const request = await server.inject({ method: 'POST', url: '/api/consultations', headers, payload: createInput });
+      expect(request.statusCode).toBe(409);
+      expect(request.json().error.code).toBe('ACCOUNT_CHANGED');
+    }
+    expect((await server.inject({ url: '/api/consultations', headers: bob })).json()).toEqual([]);
+    expect((await server.inject({ url: '/api/consultations', headers: { ...alice, cookie: bob.cookie } })).statusCode).toBe(409);
+    await create(server, alice);
+    expect((await server.inject({ url: '/api/consultations', headers: alice })).json()).toHaveLength(1);
+  });
+
+  it('pages only the owner summaries with a stable tie breaker and validates the cursor', async () => {
+    const server = await app({ clock: () => new Date('2026-10-12T00:00:00Z') });
+    const headers = await login(server);
+    const ids = await Promise.all(Array.from({ length: 5 }, async () => (await create(server, headers, 'private')).id));
+    await create(server, await login(server, 'bob'));
+    const found: string[] = [];
+    let cursor = '';
+    for (const size of [2, 2, 1]) {
+      const page = await server.inject({ url: '/api/consultations?limit=2' + (cursor ? '&cursor=' + cursor : ''), headers });
+      expect(page.statusCode).toBe(200);
+      const { items, nextCursor } = page.json();
+      expect(items).toHaveLength(size);
+      for (const item of items) {
+        expect(item).not.toHaveProperty('transcript');
+        expect(item).not.toHaveProperty('reportHistory');
+        found.push(item.id);
+      }
+      cursor = nextCursor;
+    }
+    expect(cursor).toBeNull();
+    expect(found).toEqual(ids.sort().reverse());
+    for (const query of ['cursor=invalid', 'limit=0', 'limit=101', 'limit=2.5']) {
+      expect((await server.inject({ url: '/api/consultations?' + query, headers })).statusCode).toBe(400);
+    }
+  });
+
   it('persists the actual form fields and lists summaries without clinical content', async () => {
     const server = await app();
     const headers = await login(server);
@@ -275,7 +317,7 @@ describe('AI proposal validation and human review', () => {
     const data = createEmptyMedicalReport();
     data.conclusion.synthese_clinique = 'Human approved assessment';
     const reviewed = await server.inject({ method: 'POST', url: `/api/consultations/${document.id}/review`, headers,
-      payload: { expectedRevision: 4, data } });
+      payload: { expectedRevision: 4, source: 'proposal', proposalId: generated.json().reportProposal.id, data } });
     expect(reviewed.statusCode).toBe(200);
     expect(reviewed.json().status).toBe('completed');
     for (const change of changes) {
@@ -342,7 +384,7 @@ describe('AI proposal validation and human review', () => {
     expect((await server.inject({ method: 'POST', url: `/api/consultations/${document.id}/structure`, headers,
       payload: { expectedRevision: 1, transcript: 'Not saved' } })).statusCode).toBe(400);
     expect((await server.inject({ method: 'POST', url: `/api/consultations/${document.id}/review`, headers,
-      payload: { expectedRevision: 1, data: { ...createEmptyMedicalReport(), conclusion: { ...createEmptyMedicalReport().conclusion, synthese_clinique: 'Review' } } } })).statusCode).toBe(409);
+      payload: { expectedRevision: 1, source: 'proposal', proposalId: document.id, data: { ...createEmptyMedicalReport(), conclusion: { ...createEmptyMedicalReport().conclusion, synthese_clinique: 'Review' } } } })).statusCode).toBe(409);
   });
 
   it('requires human validation and retains an older approved report explicitly after transcript edits', async () => {
@@ -359,7 +401,7 @@ describe('AI proposal validation and human review', () => {
     const corrected = createEmptyMedicalReport();
     corrected.conclusion.synthese_clinique = 'Correction humaine';
     const reviewed = await server.inject({ method: 'POST', url: `/api/consultations/${document.id}/review`, headers,
-      payload: { expectedRevision: 2, data: corrected } });
+      payload: { expectedRevision: 2, source: 'proposal', proposalId: proposal.reportProposal!.id, data: corrected } });
     expect(reviewed.statusCode).toBe(200);
     expect(reviewed.json().status).toBe('completed');
     expect(reviewed.json().validatedReport.data.conclusion.synthese_clinique).toBe('Correction humaine');
@@ -369,7 +411,7 @@ describe('AI proposal validation and human review', () => {
     expect(saved.json().reportProposal).toBeNull();
     expect(saved.json().validatedReport.sourceTranscript).toBe('Saved source');
     expect((await server.inject({ method: 'POST', url: `/api/consultations/${document.id}/review`, headers,
-      payload: { expectedRevision: 4, data: corrected } })).statusCode).toBe(409);
+      payload: { expectedRevision: 4, source: 'proposal', proposalId: proposal.reportProposal!.id, data: corrected } })).statusCode).toBe(409);
   });
 
   it('discards delayed AI responses after any competing revision', async () => {
@@ -393,5 +435,67 @@ describe('AI proposal validation and human review', () => {
     expect(latest.transcript).toBe('Source B');
     expect(latest.reportProposal).toBeNull();
     expect(latest.revision).toBe(2);
+  });
+
+  it('pins validation to one proposal and archives every corrected version after reopening', async () => {
+    const server = await app({ aiService: validAI });
+    const headers = await login(server);
+    const created = await create(server, headers, 'Identical source');
+    const path = '/api/consultations/' + created.id;
+    const submit = (route: string, payload: Record<string, unknown>) =>
+      server.inject({ method: 'POST', url: path + route, headers, payload });
+    const first = (await submit('/structure', { expectedRevision: 1 })).json().reportProposal;
+    const second = (await submit('/structure', { expectedRevision: 2 })).json().reportProposal;
+    expect(first.id).not.toEqual(second.id);
+    const data = createEmptyMedicalReport();
+    data.conclusion.synthese_clinique = 'Correction';
+    const params = { source: 'proposal', expectedRevision: 3, data };
+    expect((await submit('/review', params)).statusCode).toBe(400);
+    const obsolete = await submit('/review', { ...params, proposalId: first.id });
+    expect(obsolete.statusCode).toBe(409);
+    expect(obsolete.json().error.code).toBe('STALE_PROPOSAL');
+    expect((await submit('/review', { ...params, proposalId: second.id })).statusCode).toBe(200);
+    const reopened = ConsultationSchema.parse((await server.inject({ url: path, headers })).json());
+    expect(reopened.reportProposal).toBeNull();
+    const approved = reopened.validatedReport!;
+    expect(approved).toMatchObject({ version: 1, data, originalProposal: second.data, proposalId: second.id });
+    expect(approved.id).not.toBe(second.id);
+    expect((await submit('/review', { ...params, expectedRevision: 4, proposalId: second.id })).statusCode).toBe(409);
+
+    data.conclusion.synthese_clinique = 'Nouvelle version';
+    const amendment = { source: 'amendment', expectedRevision: 4, amendmentOf: approved.id, data };
+    const amended = ConsultationSchema.parse((await submit('/review', amendment)).json());
+    expect(amended.validatedReport).toMatchObject({ version: 2, data, amendmentOf: approved.id, proposalId: null });
+    expect(amended.validatedReport!.id).not.toBe(approved.id);
+    expect(amended.reportHistory).toEqual([approved]);
+    expect((await submit('/review', { ...amendment, expectedRevision: 5 })).statusCode).toBe(409);
+    await submit('/transcript', { expectedRevision: 5, transcript: 'Changed source' });
+    expect((await submit('/review', { ...amendment, amendmentOf: amended.validatedReport!.id, expectedRevision: 6 })).statusCode).toBe(409);
+    const manual = (await submit('/review', { source: 'manual', data, expectedRevision: 6 })).json();
+    expect(manual.reportHistory).toEqual([approved, amended.validatedReport]);
+    expect(manual.validatedReport.version).toBe(3);
+  });
+
+  it('shares one concurrent generation across tabs and never calls the provider on stale retry', async () => {
+    const ids: string[] = [];
+    const aiService: AIService = {
+      ...validAI,
+      async structureTranscript(_transcript, operationId) {
+        ids.push(operationId!);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        return createEmptyMedicalReport();
+      },
+    };
+    const server = await app({ aiService });
+    const headers = await login(server);
+    const created = await create(server, headers, 'Saved');
+    const submit = () => server.inject({ method: 'POST', url: '/api/consultations/' + created.id + '/structure',
+      headers, payload: { expectedRevision: 1 } });
+    const [left, right] = await Promise.all([submit(), submit()]);
+    expect(left.statusCode).toBe(200);
+    expect(right.statusCode).toBe(200);
+    expect(left.json().reportProposal).toEqual(right.json().reportProposal);
+    expect((await submit()).statusCode).toBe(409);
+    expect(ids).toEqual([expect.stringMatching(/^[a-f0-9-]{36}$/)]);
   });
 });

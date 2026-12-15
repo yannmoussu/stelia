@@ -8,6 +8,10 @@ import type { AuthService } from '../../auth/auth.service.js';
 import type { ConsultationService } from '../../services/consultation.service.js';
 
 const ParamsSchema = z.strictObject({ id: z.uuid() });
+const ListSchema = z.strictObject({
+  limit: z.string().regex(/^(?:[1-9]\d?|100)$/).transform(Number).optional(),
+  cursor: z.string().min(1).max(256).optional(),
+});
 type IdRoute = { Params: { id: string } };
 
 export async function consultationRoutes(
@@ -15,9 +19,18 @@ export async function consultationRoutes(
   service: ConsultationService,
   auth: AuthService,
 ) {
-  const ownerId = (request: Parameters<AuthService['authenticate']>[0]) => auth.authenticate(request).id;
-  app.addHook('preHandler', async (request) => { auth.authenticate(request); });
-  app.get('/api/consultations', (request) => service.list(ownerId(request)));
+  app.decorateRequest('consultationOwner', '');
+  app.addHook('preHandler', async (request) => {
+    const creating = request.method === 'POST' && request.routeOptions.url === '/api/consultations';
+    // A cookie may have changed in another tab. The header only asserts identity.
+    const user = auth.expectedUser(request, creating);
+    request.setDecorator('consultationOwner', user.id);
+  });
+  const ownerId = (request: Parameters<AuthService['authenticate']>[0]) => request.getDecorator<string>('consultationOwner');
+  app.get('/api/consultations', (request) => {
+    const { limit, cursor } = ListSchema.parse(request.query);
+    return service.list(ownerId(request), limit, cursor);
+  });
   app.post('/api/consultations', async (request, reply) => {
     const consultation = await service.create(ownerId(request), CreateConsultationSchema.parse(request.body));
     return reply.code(201).send(consultation);

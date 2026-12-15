@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 export const MEDICAL_SCHEMA_VERSION = '1.0' as const;
 export const MAX_TRANSCRIPT_LENGTH = 100_000;
+export const MAX_NOTES_LENGTH = 10_000;
+const NotesSchema = z.string().max(MAX_NOTES_LENGTH, 'Les notes sont limitées à 10 000 caractères.');
 
 export const DateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ').refine((value) => {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -70,6 +72,7 @@ export function createEmptyMedicalReport(): MedicalReport {
 export const medicalReportJsonSchema = z.toJSONSchema(MedicalReportSchema, { target: 'draft-2020-12' });
 
 export const ReportProposalSchema = z.strictObject({
+  id: z.uuid(),
   schemaVersion: z.literal(MEDICAL_SCHEMA_VERSION),
   data: MedicalReportSchema,
   sourceTranscript: z.string().max(MAX_TRANSCRIPT_LENGTH),
@@ -78,13 +81,19 @@ export const ReportProposalSchema = z.strictObject({
   provider: z.string().min(1).max(100),
   model: z.string().min(1).max(200),
 });
-export const ValidatedReportSchema = ReportProposalSchema.extend({ reviewedAt: TimestampSchema });
+export const ValidatedReportSchema = ReportProposalSchema.extend({
+  reviewedAt: TimestampSchema,
+  version: z.number().int().positive(),
+  proposalId: z.uuid().nullable(),
+  amendmentOf: z.uuid().nullable(),
+  originalProposal: MedicalReportSchema.optional(),
+});
 export const ConsultationSchema = z.strictObject({
   id: z.uuid(),
   patient: PatientSchema,
   consultationDate: DateOnlySchema,
   consultationType: ConsultationTypeSchema,
-  notes: z.string().max(10_000),
+  notes: NotesSchema,
   transcript: z.string().max(MAX_TRANSCRIPT_LENGTH),
   status: ConsultationStatusSchema,
   revision: z.number().int().positive(),
@@ -92,11 +101,16 @@ export const ConsultationSchema = z.strictObject({
   updatedAt: TimestampSchema,
   reportProposal: ReportProposalSchema.nullable(),
   validatedReport: ValidatedReportSchema.nullable(),
+  reportHistory: z.array(ValidatedReportSchema),
 });
 export const ConsultationSummarySchema = ConsultationSchema.pick({ id: true, patient: true, consultationDate: true, consultationType: true, status: true, revision: true, updatedAt: true });
 export const ConsultationListSchema = z.array(ConsultationSummarySchema);
+export const ConsultationPageSchema = z.strictObject({
+  items: ConsultationListSchema,
+  nextCursor: z.string().min(1).nullable(),
+});
 export const CreateConsultationInputSchema = ConsultationSchema.pick({ patient: true, consultationDate: true, consultationType: true }).extend({
-  notes: z.string().max(10_000).default(''),
+  notes: NotesSchema.default(''),
   transcript: z.string().max(MAX_TRANSCRIPT_LENGTH).default(''),
 }).refine((value) => value.patient.date_naissance === null || value.patient.date_naissance <= value.consultationDate, { message: 'La naissance doit précéder la consultation', path: ['patient', 'date_naissance'] });
 export const RevisionSchema = z.strictObject({ expectedRevision: z.number().int().positive() });
@@ -104,11 +118,16 @@ export const UpdateConsultationInputSchema = RevisionSchema.extend({
   patient: PatientSchema.optional(),
   consultationDate: DateOnlySchema.optional(),
   consultationType: ConsultationTypeSchema.optional(),
-  notes: z.string().max(10_000).optional(),
+  notes: NotesSchema.optional(),
 }).refine((value) => Object.keys(value).some((key) => key !== 'expectedRevision'), 'Aucune modification fournie');
 export const SaveTranscriptInputSchema = RevisionSchema.extend({ transcript: z.string().max(MAX_TRANSCRIPT_LENGTH) });
 export const StructureTranscriptInputSchema = RevisionSchema;
-export const ReviewInputSchema = RevisionSchema.extend({ data: MedicalReportSchema, source: z.enum(['proposal', 'manual']).default('proposal') });
+const ReviewDataSchema = RevisionSchema.extend({ data: MedicalReportSchema });
+export const ReviewInputSchema = z.discriminatedUnion('source', [
+  ReviewDataSchema.extend({ source: z.literal('manual') }),
+  ReviewDataSchema.extend({ source: z.literal('proposal'), proposalId: z.uuid() }),
+  ReviewDataSchema.extend({ source: z.literal('amendment'), amendmentOf: z.uuid() }),
+]);
 export const LoginSchema = z.strictObject({ username: z.string().trim().min(1).max(120), password: z.string().min(1).max(1_024) });
 export const UserSchema = z.strictObject({ id: z.uuid(), username: z.string().min(1).max(120) });
 export const SessionSchema = z.strictObject({ user: UserSchema });
@@ -119,6 +138,7 @@ export type ConsultationType = z.infer<typeof ConsultationTypeSchema>;
 export type ConsultationStatus = z.infer<typeof ConsultationStatusSchema>;
 export type Consultation = z.infer<typeof ConsultationSchema>;
 export type ConsultationSummary = z.infer<typeof ConsultationSummarySchema>;
+export type ConsultationPage = z.infer<typeof ConsultationPageSchema>;
 export type ReportProposal = z.infer<typeof ReportProposalSchema>;
 export type ValidatedReport = z.infer<typeof ValidatedReportSchema>;
 export type CreateConsultationInput = z.input<typeof CreateConsultationInputSchema>;

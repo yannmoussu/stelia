@@ -1,9 +1,10 @@
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { ConsultationSchema, type Consultation } from '@stelia/contracts';
+import { ConsultationSchema, ConsultationSummarySchema, type Consultation } from '@stelia/contracts';
 import type { SessionStore } from '../auth/auth.service.js';
-import type { ConsultationRepository, DeleteResult, MutationResult } from './consultation.repository.js';
+import { initializeDatabase } from './schema.js';
+import type { ConsultationRepository, DeleteResult, ListPosition, MutationResult } from './consultation.repository.js';
 
 export class SqliteStorage {
   readonly database: DatabaseSync;
@@ -15,27 +16,7 @@ export class SqliteStorage {
     this.database = new DatabaseSync(path, { timeout: 5_000 });
     if (!existed) chmodSync(path, 0o600);
     try {
-      const version = Number(this.database.prepare('PRAGMA user_version').get()?.user_version ?? 0);
-      if (version > 1) throw new Error('La base utilise une version de schéma plus récente que ce serveur.');
-      this.database.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA foreign_keys = ON;
-      CREATE TABLE IF NOT EXISTS consultations (
-        id TEXT PRIMARY KEY,
-        owner_id TEXT NOT NULL,
-        revision INTEGER NOT NULL CHECK (revision >= 1),
-        document TEXT NOT NULL CHECK (json_valid(document))
-      ) STRICT;
-      CREATE INDEX IF NOT EXISTS consultations_owner ON consultations(owner_id);
-      CREATE TABLE IF NOT EXISTS sessions (
-        token_hash TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        credential_version TEXT NOT NULL,
-        expires_at INTEGER NOT NULL
-      ) STRICT;
-      CREATE INDEX IF NOT EXISTS sessions_expiration ON sessions(expires_at);
-      PRAGMA user_version = 1;
-      `);
+      initializeDatabase(this.database, path);
     } catch (error) {
       this.database.close();
       throw error;
@@ -52,6 +33,12 @@ export class SqliteStorage {
       delete: (tokenHash) => { this.database.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash); },
     };
   }
+  checkWritable(): void {
+    // Exercise a real commit to detect read-only or full volumes after startup.
+    const update = this.database.prepare('UPDATE readiness SET tick=1-tick WHERE id=1').run();
+    if (update.changes !== 1) throw new Error('Storage write probe failed');
+  }
+
   close(): void { this.database.close(); }
 }
 
@@ -68,10 +55,21 @@ export class SqliteConsultationRepository implements ConsultationRepository {
     const row = this.storage.database.prepare('SELECT document FROM consultations WHERE id = ? AND owner_id = ?').get(id, ownerId);
     return row ? ConsultationSchema.parse(JSON.parse(String(row.document))) : null;
   }
-  async findAll(ownerId: string): Promise<Consultation[]> {
-    return this.storage.database.prepare('SELECT document FROM consultations WHERE owner_id = ?').all(ownerId)
-      .map((row) => ConsultationSchema.parse(JSON.parse(String(row.document))))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  async summaries(ownerId: string, limit = -1, before?: ListPosition) {
+    // Keyset pagination, including a UUID tie-breaker for same-millisecond writes.
+    const page = before ? "AND (json_extract(document, '$.updatedAt'), id) < (?, ?)" : '';
+    const query = this.storage.database.prepare(`
+      SELECT id, revision, json_extract(document, '$.patient') AS patient,
+        json_extract(document, '$.consultationDate') AS consultationDate,
+        json_extract(document, '$.consultationType') AS consultationType,
+        json_extract(document, '$.status') AS status,
+        json_extract(document, '$.updatedAt') AS updatedAt
+      FROM consultations WHERE owner_id = ? ${page}
+      ORDER BY json_extract(document, '$.updatedAt') DESC, id DESC LIMIT ?
+    `);
+    const args = before ? [ownerId, before.updatedAt, before.id, limit] : [ownerId, limit];
+    return query.all(...args).map((row) =>
+      ConsultationSummarySchema.parse({ ...row, patient: JSON.parse(String(row.patient)) }));
   }
   async replace(ownerId: string, id: string, expectedRevision: number, consultation: Consultation): Promise<MutationResult> {
     const document = ConsultationSchema.parse(consultation);

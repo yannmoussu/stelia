@@ -3,22 +3,35 @@ import { z } from 'zod';
 import {
   ConsultationSchema, MedicalReportSchema, MEDICAL_SCHEMA_VERSION,
   CreateConsultationSchema, UpdateConsultationSchema, SaveTranscriptSchema, ReviewReportSchema,
-  type Consultation,
+  type Consultation, type ValidatedReport, ConsultationSummarySchema,
 } from '@stelia/contracts';
 import { AppError, conflict, notFound } from '../api/errors.js';
 import type { ConsultationRepository } from '../repositories/consultation.repository.js';
-import type { AIService } from './ai.service.js';
+import { DisabledAIService, type AIService } from './ai.service.js';
+import type { GenerationBudget } from '../billing/usage.js';
 
 type CreateInput = z.infer<typeof CreateConsultationSchema>;
 type UpdateInput = z.infer<typeof UpdateConsultationSchema>;
 type TranscriptInput = z.infer<typeof SaveTranscriptSchema>;
 type ReviewInput = z.infer<typeof ReviewReportSchema>;
+const PositionSchema = ConsultationSummarySchema.pick({ updatedAt: true, id: true });
+
+function decodeCursor(cursor: string) {
+  try {
+    return PositionSchema.parse(JSON.parse(Buffer.from(cursor, 'base64url').toString()));
+  } catch {
+    throw new AppError(400, 'INVALID_CURSOR', 'Curseur de pagination invalide.');
+  }
+}
 
 export class ConsultationService {
+  private readonly pending = new Map<string, Promise<Consultation>>();
+
   constructor(
     private readonly repository: ConsultationRepository,
     private readonly ai: AIService,
     private readonly clock: () => Date = () => new Date(),
+    private readonly budget?: GenerationBudget,
   ) {}
 
   async create(ownerId: string, input: CreateInput): Promise<Consultation> {
@@ -27,7 +40,7 @@ export class ConsultationService {
       ...input,
       id: randomUUID(), revision: 1, createdAt: now, updatedAt: now,
       status: input.transcript.trim() ? 'in_progress' : 'draft',
-      reportProposal: null, validatedReport: null,
+      reportProposal: null, validatedReport: null, reportHistory: [],
     });
     return this.repository.create(ownerId, consultation);
   }
@@ -38,10 +51,14 @@ export class ConsultationService {
     return document;
   }
 
-  async list(ownerId: string) {
-    const documents = await this.repository.findAll(ownerId);
-    return documents.map(({ id, patient, consultationDate, consultationType, status, revision, updatedAt }) =>
-      ({ id, patient, consultationDate, consultationType, status, revision, updatedAt }));
+  async list(ownerId: string, limit?: number, cursor?: string) {
+    if (!limit && !cursor) return this.repository.summaries(ownerId);
+    const size = limit ?? 30;
+    const items = await this.repository.summaries(ownerId, size + 1, cursor ? decodeCursor(cursor) : undefined);
+    if (items.length <= size) return { items, nextCursor: null };
+    items.pop();
+    const { updatedAt, id } = items[items.length - 1]!;
+    return { items, nextCursor: Buffer.from(JSON.stringify({ updatedAt, id })).toString('base64url') };
   }
 
   async update(ownerId: string, id: string, input: UpdateInput): Promise<Consultation> {
@@ -73,23 +90,41 @@ export class ConsultationService {
     });
   }
 
-  async structure(ownerId: string, id: string, expectedRevision: number): Promise<Consultation> {
+  structure(ownerId: string, id: string, expectedRevision: number): Promise<Consultation> {
+    // Share one result across tabs. The durable reservation also guards process restarts.
+    const key = `${ownerId}:${id}:${expectedRevision}`;
+    const pending = this.pending.get(key);
+    if (pending) return pending;
+    const operation = this.generate(ownerId, id, expectedRevision).finally(() => this.pending.delete(key));
+    this.pending.set(key, operation);
+    return operation;
+  }
+
+  private async generate(ownerId: string, id: string, expectedRevision: number): Promise<Consultation> {
     const snapshot = await this.getRevision(ownerId, id, expectedRevision);
     if (!snapshot.transcript.trim()) throw new AppError(400, 'EMPTY_TRANSCRIPT', 'Enregistrez une transcription avant de générer une proposition.');
-    let output: unknown;
+    if (this.ai instanceof DisabledAIService) return this.ai.structureTranscript();
+    if (!this.budget) throw new AppError(503, 'BUDGET_UNAVAILABLE', 'Le suivi de consommation est indisponible.');
+    const reservation = this.budget.reserve(ownerId, id, expectedRevision);
+    let data;
     try {
-      output = await this.ai.structureTranscript(snapshot.transcript);
+      const output = await this.ai.structureTranscript(snapshot.transcript, reservation.id);
+      const result = MedicalReportSchema.safeParse(output);
+      if (!result.success) throw new AppError(502, 'AI_INVALID_RESPONSE', 'La réponse IA ne respecte pas le schéma médical.');
+      data = result.data;
     } catch (error) {
+      reservation.fail();
       if (error instanceof AppError) throw error;
       throw new AppError(502, 'AI_UNAVAILABLE', 'Le service IA est indisponible.');
     }
-    const result = MedicalReportSchema.safeParse(output);
-    if (!result.success) throw new AppError(502, 'AI_INVALID_RESPONSE', 'La réponse IA ne respecte pas le schéma médical.');
+    // A provider may bill a valid response even when the subsequent revision check fails.
+    reservation.complete();
     return this.replace(ownerId, snapshot, expectedRevision, {
       status: 'in_progress',
       reportProposal: {
+        id: randomUUID(),
         schemaVersion: MEDICAL_SCHEMA_VERSION,
-        data: result.data,
+        data,
         sourceTranscript: snapshot.transcript,
         sourceRevision: snapshot.revision,
         generatedAt: this.clock().toISOString(),
@@ -105,23 +140,41 @@ export class ConsultationService {
       throw new AppError(400, 'INCOMPLETE_REPORT', 'Complétez la synthèse clinique avant validation.');
     }
     const now = this.clock().toISOString();
-    if (input.source !== 'manual' && (!current.reportProposal || current.reportProposal.sourceTranscript !== current.transcript)) {
-      throw new AppError(409, 'STALE_PROPOSAL', 'Générez une proposition à partir de la transcription actuelle avant validation.');
-    }
-    const provenance = input.source === 'manual' ? {
+    const previous = current.validatedReport;
+    let validatedReport: ValidatedReport = {
+      id: randomUUID(),
+      version: (previous?.version ?? 0) + 1,
+      proposalId: null,
+      amendmentOf: null,
       schemaVersion: MEDICAL_SCHEMA_VERSION,
       sourceTranscript: current.transcript,
       sourceRevision: current.revision,
       generatedAt: now,
       provider: 'manual', model: 'human',
-    } : current.reportProposal!;
+      data: input.data,
+      reviewedAt: now,
+    };
+    if (input.source === 'proposal') {
+      const proposal = current.reportProposal;
+      if (!proposal || proposal.id !== input.proposalId || proposal.sourceTranscript !== current.transcript) {
+        throw new AppError(409, 'STALE_PROPOSAL', 'La proposition a changé. Vérifiez la nouvelle proposition ou reprenez vos corrections manuellement.');
+      }
+      validatedReport = {
+        ...validatedReport, ...proposal, id: validatedReport.id, data: input.data,
+        proposalId: proposal.id, originalProposal: proposal.data,
+      };
+    }
+    if (input.source === 'amendment') {
+      if (!previous || previous.id !== input.amendmentOf || previous.sourceTranscript !== current.transcript || current.reportProposal) {
+        throw new AppError(409, 'STALE_AMENDMENT', 'Le compte rendu ou les observations ont changé. Vérifiez la dernière version.');
+      }
+      validatedReport.amendmentOf = previous.id;
+    }
     return this.replace(ownerId, current, input.expectedRevision, {
       status: 'completed',
-      validatedReport: {
-        ...provenance,
-        data: input.data,
-        reviewedAt: now,
-      },
+      validatedReport,
+      reportProposal: null,
+      reportHistory: previous ? [...current.reportHistory, previous] : current.reportHistory,
     });
   }
 
