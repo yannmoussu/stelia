@@ -1,13 +1,11 @@
+import { registerAudio } from '../operations/audio.js';
+import { registerOperations } from '../operations/routes.js';
 import { createApp } from './app.js';
 import { readConfig, startupMessage } from '../config/env.js';
 import { DisabledAIService, HttpAIService } from '../services/ai.service.js';
 
 async function bootstrap() {
-  const config = readConfig();
-  const anyAIConfig = config.aiEndpoint || config.aiToken || config.aiModel;
-  if (anyAIConfig && !(config.aiEndpoint && config.aiToken && config.aiModel)) {
-    throw new Error('AI_ENDPOINT, AI_API_KEY et AI_MODEL doivent être configurés ensemble.');
-  }
+  const config = readConfig(process.env, process.argv.includes('--local-dev'));
   const aiService = config.aiEndpoint && config.aiToken && config.aiModel
     ? new HttpAIService(config.aiEndpoint, config.aiToken, config.aiModel, config.aiTimeoutMs)
     : new DisabledAIService();
@@ -15,6 +13,13 @@ async function bootstrap() {
     users: config.users, databasePath: config.databasePath,
     allowedOrigins: config.origins, secureCookies: config.secureCookies,
     aiService, logger: true,
+    stripe: config.stripe, registrationOpen: config.registrationOpen, pilotMode: config.pilotMode,
+    publicFeatures: config.publicFeatures,
+    monthlyGenerations: config.monthlyGenerations, monthlyMinutes: config.monthlyMinutes,
+    registerExtras: async (api, ctx) => {
+      registerOperations(api, ctx, config);
+      await registerAudio(api, ctx.auth, ctx.budget, config.transcription);
+    },
   });
   let closing = false;
   const shutdown = async () => {

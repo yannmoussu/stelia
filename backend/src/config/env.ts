@@ -54,11 +54,12 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, localDev = fals
   };
   const users = accounts(env);
   const registrationOpen = enabled('STELIA_REGISTRATION', localDev && local && !users.length);
-  assertSetting(users.length || registrationOpen, 'Compte absent. Renseignez STELIA_USERNAME et STELIA_PASSWORD_HASH ou activez STELIA_REGISTRATION.');
+  assertSetting(users.length || registrationOpen || enabled('STELIA_EXISTING_ACCOUNTS'), 'Compte absent. Renseignez STELIA_USERNAME et STELIA_PASSWORD_HASH ou activez STELIA_REGISTRATION.');
   const secureCookies = production || enabled('STELIA_SECURE_COOKIES');
   const origins = (env.CORS_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173').split(',').map(origin =>
     serviceUrl(origin.trim(), 'CORS_ORIGIN', production && !!env.CORS_ORIGIN).origin);
   const priceCents = numberSetting('STELIA_PRICE_CENTS',1990,1,100000);
+  assertSetting(priceCents === 1990 || priceCents === 2490, 'Choisissez 1990 ou 2490 pour STELIA_PRICE_CENTS.');
   const secretKey = env.STRIPE_SECRET_KEY, webhookSecret = env.STRIPE_WEBHOOK_SECRET, priceId = env.STRIPE_PRICE_ID;
   const allowLive = enabled('STRIPE_ALLOW_LIVE');
   let stripe;
@@ -91,7 +92,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, localDev = fals
     users, host, port:numberSetting('PORT',3000,1,65535), origins, secureCookies,
     databasePath: env.SQLITE_PATH || './data/stelia.sqlite',
     aiEndpoint: ai ? aiEndpoint : undefined, aiToken, aiModel, aiTimeoutMs:numberSetting('AI_TIMEOUT_MS',30000,100,120000),
-    registrationOpen, pilotMode, stripe, publicFeatures, transcription,
+    registrationOpen, pilotMode, stripe, publicFeatures, transcription, metrics:enabled('STELIA_METRICS'),
     monthlyGenerations:numberSetting('STELIA_GENERATIONS',120,0,10000),
     monthlyMinutes:numberSetting('STELIA_MINUTES',600,0,100000),
   };
