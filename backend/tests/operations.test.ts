@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type AppContext } from '../src/api/app.js';
 import { readConfig } from '../src/config/env.js';
 import { registerAudio } from '../src/operations/audio.js';
+import { activityReport, supportReport } from '../src/operations/analytics.js';
 import { registerOperations } from '../src/operations/routes.js';
 
 const apps: FastifyInstance[] = [];
@@ -75,6 +76,27 @@ describe('Administrative operations', () => {
     const reopened = await open();
     expect(reopened.statusCode).toBe(201);
     expect(reopened.json().id).not.toBe(id);
+    expect(supportReport(db)).toEqual([{
+      topic:'account', total:2, answered:1, repeated_within_week:1, hours:0,
+    }]);
+  });
+
+  it('computes monthly API reuse and high cost without exporting identifiers or void charges', async () => {
+    const {db} = await start();
+    const put = db.prepare('INSERT INTO api_usage VALUES (?,?,?,?,?,?,?)');
+    const insert = (user:string, month:number, units:number, state='completed') =>
+      put.run(randomUUID(), user, randomUUID(), 'audio', units, state, Date.UTC(2026,month,5));
+    insert('a',0,60);
+    insert('a',1,30);
+    insert('a',1,30);
+    insert('b',1,120,'uncertain');
+    insert('b',1,600,'void');
+    insert('a',3,60);
+    expect(activityReport(db,{perMinute:1,perReport:1,retryFactor:1})).toEqual([
+      {month:'2026-01',active:1,also_previous_month:0,mean_eur:1,p95_eur:1},
+      {month:'2026-02',active:2,also_previous_month:1,mean_eur:1.5,p95_eur:2},
+      {month:'2026-04',active:1,also_previous_month:0,mean_eur:1,p95_eur:1},
+    ]);
   });
 
   it('keeps aggregated counts and time by month, price and event and hides storage errors', async () => {
