@@ -1,5 +1,5 @@
 import { createApp } from './app.js';
-import { readConfig } from '../config/env.js';
+import { readConfig, startupMessage } from '../config/env.js';
 import { DisabledAIService, HttpAIService } from '../services/ai.service.js';
 
 async function bootstrap() {
@@ -32,8 +32,8 @@ async function bootstrap() {
   }
 }
 
-bootstrap().catch(() => {
+bootstrap().catch((error: unknown) => {
   // Keep startup failures useful without exposing credentials or arbitrary env values.
-  process.stderr.write('Démarrage impossible : vérifiez les comptes, la configuration IA et le chemin SQLite.\n');
+  process.stderr.write('Démarrage impossible. ' + startupMessage(error) + '\n');
   process.exitCode = 1;
 });

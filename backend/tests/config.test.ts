@@ -21,3 +21,25 @@ describe('Explicit secure provisioning', () => {
     expect(readConfig({ ...env, NODE_ENV: 'production' }).secureCookies).toBe(true);
   });
 });
+
+describe('Activation explicite des services', () => {
+  it('only opens a blank development instance on loopback', () => {
+    expect(readConfig({},true)).toMatchObject({ registrationOpen:true, pilotMode:true, publicFeatures:{ai:false,speech:false,serverSpeech:false} });
+    expect(() => readConfig({HOST:'0.0.0.0'},true)).toThrow(/Compte absent/);
+    expect(() => readConfig({NODE_ENV:'production'},true)).toThrow(/Compte absent/);
+  });
+  it('requires explicit approval even when keys exist', () => {
+    const service = { AI_ENDPOINT:'https://example.org/ai', AI_MODEL:'example', AI_API_KEY:'fake',
+      STT_ENDPOINT:'https://example.org/stt', STT_MODEL:'example', STT_API_KEY:'fake' };
+    expect(readConfig(service,true).publicFeatures).toMatchObject({ai:false,serverSpeech:false});
+    expect(readConfig({...service,AI_APPROVED:'true',STT_APPROVED:'true'},true).publicFeatures).toMatchObject({ai:true,serverSpeech:true});
+    expect(() => readConfig({...service,STELIA_REGISTRATION:'true',NODE_ENV:'production',STELIA_BROWSER_SPEECH:'true'})).toThrow(/navigateur/);
+  });
+  it('gives actionable diagnostics without including values', async () => {
+    const {startupMessage} = await import('../src/config/env.js');
+    expect(startupMessage(Object.assign(new Error('sensitive'),{code:'EADDRINUSE'}))).toMatch(/PORT/);
+    expect(startupMessage(Object.assign(new Error('sensitive'),{code:'ERR_SQLITE_ERROR'}))).toMatch(/SQLITE_PATH/);
+    expect(startupMessage(new Error('sensitive'))).not.toContain('sensitive');
+    expect(() => readConfig({AI_API_KEY:'sensitive'},true)).toThrow(/IA incomplète/);
+  });
+});

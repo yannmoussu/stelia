@@ -5,7 +5,7 @@ export interface AIService {
   readonly provider: string;
   readonly model: string;
   /** Untrusted until validated by the consultation service. */
-  structureTranscript(transcript: string): Promise<unknown>;
+  structureTranscript(transcript: string, operationId?: string): Promise<unknown>;
 }
 
 export class DisabledAIService implements AIService {
@@ -33,11 +33,11 @@ export class HttpAIService implements AIService {
     }
     this.provider = url.hostname;
   }
-  async structureTranscript(transcript: string): Promise<unknown> {
+  async structureTranscript(transcript: string, operationId?: string): Promise<unknown> {
     try {
       const response = await fetch(this.endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}`, ...(operationId && { 'Idempotency-Key': operationId }) },
         body: JSON.stringify({ transcript, model: this.model, schema: medicalReportJsonSchema }),
         signal: AbortSignal.timeout(this.timeoutMs),
         redirect: 'error',
