@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Files, Plus, Search } from 'lucide-react';
 import { patientDisplayName, type ConsultationSummary } from '@stelia/contracts';
@@ -8,12 +8,15 @@ import { ConsultationList } from '../components/consultation/ConsultationList';
 import { consultationService } from '../services/consultationService';
 import { ApiError, errorMessage, isAbortError } from '../services/http';
 import { SessionRecovery } from '../auth/SessionRecovery';
+import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { useAuth } from '../auth/context';
 
 const searchable = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr-FR');
 
 export function Dashboard() {
-  const { session } = useAuth();
+  const { session, locked } = useAuth();
+  const version = useRef<number | null>(null);
+  const pages = useRef(0);
   const [owner] = useState(() => session!.user);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [consultations, setConsultations] = useState<ConsultationSummary[]>([]);
@@ -29,16 +32,22 @@ export function Dashboard() {
   };
   useEffect(() => {
     const controller = new AbortController();
-    consultationService.getConsultations(owner.id, page.cursor, controller.signal)
-      .then(({ items, nextCursor }) => {
+    void (async () => {
+        // Sample before loading so a concurrent write triggers a later refresh.
+        const revision = page.cursor ? version.current
+          : await consultationService.revision(owner.id, controller.signal).catch(() => null);
         if (controller.signal.aborted) return;
+        const { items, nextCursor } = await consultationService.getConsultations(owner.id, page.cursor, controller.signal);
+        if (controller.signal.aborted) return;
+        version.current = revision;
+        pages.current = page.cursor ? pages.current + 1 : 1;
         setConsultations((previous) => {
           const merged = new Map(previous.map((item) => [item.id, item]));
           for (const item of items) merged.set(item.id, item);
           return [...merged.values()];
         });
         setNextCursor(nextCursor);
-      })
+      })()
       .catch((cause: unknown) => {
         if (controller.signal.aborted || isAbortError(cause)) return;
         setError(errorMessage(cause));
@@ -47,6 +56,24 @@ export function Dashboard() {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [owner.id, page]);
+
+  const offline = useLiveRefresh(!locked && !needsLogin && !loading && !error, 3500, async signal => {
+    const current = await consultationService.revision(owner.id, signal);
+    if (signal.aborted || current === version.current) return;
+    // Rebuild the loaded window, keeping the search and removing deleted rows.
+    const rows = new Map<string, ConsultationSummary>();
+    let cursor: string | null = null;
+    for (let index = 0; index < pages.current; index++) {
+      const result = await consultationService.getConsultations(owner.id, cursor, signal);
+      if (signal.aborted) return;
+      for (const item of result.items) rows.set(item.id, item);
+      cursor = result.nextCursor;
+      if (!cursor) break;
+    }
+    version.current = current;
+    setConsultations([...rows.values()]);
+    setNextCursor(cursor);
+  }, () => setNeedsLogin(true));
 
   const words = searchable(query).trim().split(/\s+/);
   const matches = consultations.filter(({ patient }) => {
@@ -58,6 +85,7 @@ export function Dashboard() {
     <PageHeader title="Mes consultations" subtitle="Reprenez une saisie ou retrouvez un compte rendu validé.">
       <Link to="/consultation/new" className="glass-action justify-center"><Plus size={18} aria-hidden="true" />Nouvelle consultation</Link>
     </PageHeader>
+    {offline && <p role="status" className="mb-4 text-amber-900 text-sm">Synchronisation interrompue. Nouvelle tentative automatique.</p>}
     {consultations.length > 0 && <>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
         <label className="flex items-center px-4 rounded-full border border-white/90 bg-white/75 shadow-sm text-slate-500 gap-2 focus-within:ring-2 focus-within:ring-brand-blue">
@@ -80,6 +108,6 @@ export function Dashboard() {
         <p className="text-slate-700">Aucune consultation. Créez votre première consultation pour commencer.</p>
       </div> : nextCursor && <button className="block my-5 mx-auto rounded-full bg-white/80 px-5 py-3 text-brand-blue font-medium text-sm shadow-sm"
         type="button" onClick={() => load(nextCursor)}>Charger la suite</button>}
-    {needsLogin && <SessionRecovery username={owner.username} onSuccess={() => { setNeedsLogin(false); load(page.cursor); }} />}
+    {needsLogin && <SessionRecovery username={owner.username} onSuccess={() => { setNeedsLogin(false); if (error) load(page.cursor); }} />}
   </main></div>;
 }

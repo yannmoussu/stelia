@@ -18,5 +18,17 @@ export function useConsultationDraft(initial: Consultation, userId: string, lock
     const timer = window.setTimeout(() => { void draft.save().catch(() => undefined); }, 600);
     return () => window.clearTimeout(timer);
   }, [draft, locked, state.dirty, state.status, state.text]);
+  // Bound the lag for continuous dictation, where edits may never pause for 600 ms.
+  useEffect(() => {
+    if (locked || !state.dirty || state.status !== 'idle') return;
+    const save = () => { void draft.save().catch(() => undefined); };
+    const hide = () => { if (document.hidden) save(); };
+    const timer = window.setTimeout(save, 2200);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [draft, locked, state.dirty, state.status]);
   return { ...state, draft };
 }

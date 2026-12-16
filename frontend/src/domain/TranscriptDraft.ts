@@ -75,6 +75,15 @@ export class TranscriptDraft {
     if (consultation.id !== this.snapshot.consultation.id) throw new Error('La consultation retournée est incorrecte.');
     this.publish({ consultation, text: consultation.transcript, dirty: false, status: 'idle', error: null, failureStatus: null });
   };
+  // Recheck local state after the network round trip, including edits that
+  // have not yet rendered. A remote read must never win over a pending write.
+  acceptRemote = (consultation: Consultation) => {
+    const current = this.snapshot;
+    if (this.controller.signal.aborted || this.inFlight || current.dirty || current.status !== 'idle'
+      || current.consultation.id !== consultation.id || current.consultation.revision >= consultation.revision) return false;
+    this.acceptServerResult(consultation);
+    return true;
+  };
   /** Called only after the user compares revisions and explicitly confirms. */
   rebaseForConfirmedSave = (consultation: Consultation) => {
     if (this.inFlight) throw new Error('Une sauvegarde est en cours.');

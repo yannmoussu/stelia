@@ -13,7 +13,7 @@ import { consultationFixture, consultationId, secondConsultationId, userId } fro
 const auth = vi.hoisted(() => ({ login: vi.fn() }));
 vi.mock('../features/measure', () => ({ measureConsultation: vi.fn() }));
 vi.mock('../auth/context', () => ({ useAuth: () => ({ session: { user: { id: '123e4567-e89b-42d3-a456-426614174002', username: 'alice' } }, login: auth.login }) }));
-vi.mock('../services/consultationService', () => ({ consultationService: { getConsultations: vi.fn(), createConsultation: vi.fn(), getConsultation: vi.fn(), saveTranscript: vi.fn(), structure: vi.fn(), review: vi.fn() } }));
+vi.mock('../services/consultationService', () => ({ consultationService: { revision: vi.fn().mockResolvedValue(1), getConsultations: vi.fn(), createConsultation: vi.fn(), getConsultation: vi.fn(), saveTranscript: vi.fn(), structure: vi.fn(), review: vi.fn() } }));
 
 beforeEach(() => { vi.clearAllMocks(); auth.login.mockResolvedValue(undefined); });
 function mount(path: string) {
@@ -32,6 +32,22 @@ async function reconnect() {
   await waitFor(() => expect(auth.login).toHaveBeenCalledWith('alice', 'secret'));
 }
 describe('session recovery outside the editor', () => {
+  it('shows a new phone consultation and drops deleted records without clearing the search', async () => {
+    const first = consultationFixture();
+    const next = consultationFixture({ id: secondConsultationId, patient: { nom: 'Durand', prenom: 'Léa', date_naissance: null } });
+    vi.mocked(consultationService.revision).mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+    vi.mocked(consultationService.getConsultations)
+      .mockResolvedValueOnce({ items: [first], nextCursor: null })
+      .mockResolvedValueOnce({ items: [next], nextCursor: null });
+    mount('/app');
+    const search = await screen.findByRole('searchbox');
+    await userEvent.type(search, 'lea');
+    fireEvent.focus(window);
+    expect(await screen.findByText('Léa Durand')).toBeTruthy();
+    expect((search as HTMLInputElement).value).toBe('lea');
+    await userEvent.clear(search);
+    expect(screen.queryByText('Alice Martin')).toBeNull();
+  });
   it('reconnects and retries the dashboard after 401 instead of presenting an empty list', async () => {
     vi.mocked(consultationService.getConsultations).mockRejectedValueOnce(new ApiError('Session expirée', 401)).mockResolvedValueOnce({ items: [], nextCursor: null });
     mount('/app'); await reconnect();

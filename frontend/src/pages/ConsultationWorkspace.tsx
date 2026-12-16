@@ -15,6 +15,7 @@ import { PatientPanel } from '../components/consultation/PatientPanel';
 import { MedicalReportEditor } from '../components/consultation/MedicalReportEditor';
 import { consultationService } from '../services/consultationService';
 import { ApiError, errorMessage, isAbortError } from '../services/http';
+import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { useConsultationDraft } from '../hooks/useConsultationDraft';
 import { useAuth } from '../auth/context';
 import { SessionRecovery } from '../auth/SessionRecovery';
@@ -95,6 +96,32 @@ function Workspace({ initial }: { initial: Consultation }) {
   };
   const unsaved = dirty || status === 'saving' || speechActive || pending || reportDirty;
   const blocker = useBlocker(unsaved);
+  const [remoteUpdate, setRemoteUpdate] = useState<Consultation | null>(null);
+  const [deleted, setDeleted] = useState(false);
+  const [lastSync, setLastSync] = useState('');
+  const applyRemote = (next: Consultation) => {
+    if (!draft.acceptRemote(next)) return;
+    setRemoteUpdate(null);
+    setReviewedTranscript(null);
+    setOperationError(null);
+    setLastSync(new Date().toLocaleTimeString('fr-FR'));
+  };
+  const canRefresh = !locked && !recovering && !pending && !speechActive && !dirty && status === 'idle' && !deleted;
+  const offline = useLiveRefresh(canRefresh, 1600, async signal => {
+    try {
+      const revision = await consultationService.revision(owner.id, signal, initial.id);
+      if (signal.aborted || revision <= draft.getSnapshot().consultation.revision) return;
+      const next = remoteUpdate?.revision === revision ? remoteUpdate
+        : await consultationService.getConsultation(initial.id, owner.id, signal);
+      if (signal.aborted || next.id !== initial.id || next.revision <= draft.getSnapshot().consultation.revision) return;
+      if (reportDirtyRef.current) setRemoteUpdate(next);
+      else applyRemote(next);
+    } catch (cause) {
+      if (!signal.aborted && cause instanceof ApiError && cause.status === 404) setDeleted(true);
+      else throw cause;
+    }
+  }, () => setNeedsLogin(true));
+  const remotePending = !!remoteUpdate && remoteUpdate.revision > consultation.revision;
 
   const flush = useCallback(async () => {
     let speechError: unknown;
@@ -171,7 +198,7 @@ function Workspace({ initial }: { initial: Consultation }) {
     editReport(null);
   });
   const buttonStyle = 'glass-action disabled:opacity-50';
-  const synced = !locked && !recovering && !pending && !dirty && status === 'idle';
+  const synced = canRefresh && !offline && !remotePending;
   const printable = synced && consultation.validatedReport?.sourceTranscript === text;
 
   return <>
@@ -185,17 +212,24 @@ function Workspace({ initial }: { initial: Consultation }) {
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
       <section className="lg:col-span-5 min-w-0 glass-panel p-4 sm:p-6 flex flex-col gap-5 self-start" aria-labelledby="observations-title">
         <h2 id="observations-title" className="text-lg font-bold">Observations</h2>
+        {deleted ? <p role="alert" className="text-sm text-red-700">Cette consultation a été supprimée sur un autre appareil. La sauvegarde et l’export ne sont plus disponibles.</p>
+          : offline ? <p role="status" className="text-sm text-amber-900">Synchronisation interrompue. Nouvelle tentative automatique.</p>
+          : lastSync && <p role="status" className="text-sm text-emerald-800">Mise à jour reçue à {lastSync}</p>}
+        {remotePending && <div className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-950" role="status">
+          <p>La consultation a changé sur un autre appareil. Vos corrections sont conservées. Relisez le compte rendu après la mise à jour.</p>
+          <button type="button" disabled={!canRefresh} className="mt-2 text-brand-blue font-semibold" onClick={() => applyRemote(remoteUpdate)}>Actualiser en gardant mes corrections</button>
+        </div>}
         {capabilities.pilot && <p className="text-sm font-semibold text-blue-900">Espace pilote · Cas fictifs uniquement.</p>}
-        {!locked && !recovering && (capabilities.serverSpeech
+        {!locked && !recovering && !deleted && (capabilities.serverSpeech
           ? <AudioImport ref={attachRecorder} onFinalSegment={draft.append} onActivityChange={setSpeechActive} disabled={pending} />
           : capabilities.speech
             ? <RecorderPanel ref={attachRecorder} onFinalSegment={draft.append} onActivityChange={setSpeechActive} disabled={pending} />
             : <p className="text-sm text-slate-600">La dictée est désactivée. Saisissez vos observations dans le champ ci-dessous.</p>)}
 
-        <TranscriptBox text={text} onChange={draft.edit} disabled={pending} />
+        <TranscriptBox text={text} onChange={draft.edit} disabled={pending || deleted} />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p role="status" className={`text-sm ${error ? 'text-red-700' : 'text-slate-600'}`}>{status === 'saving' ? 'Sauvegarde en cours…' : error ? 'Brouillon non sauvegardé' : dirty ? 'Modifications à sauvegarder' : 'Toutes les observations sont sauvegardées'}</p>
-          <button type="button" onClick={() => run(flush)} disabled={pending || status === 'saving' || (!dirty && !speechActive)} className={buttonStyle}>Sauvegarder</button>
+          <button type="button" onClick={() => run(flush)} disabled={pending || deleted || status === 'saving' || (!dirty && !speechActive)} className={buttonStyle}>Sauvegarder</button>
         </div>
         {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
         {status === 'conflict' && <div className="border border-amber-300 bg-amber-50 p-3 rounded-md text-sm">
@@ -220,7 +254,7 @@ function Workspace({ initial }: { initial: Consultation }) {
           draft={report}
           modified={reportDirty}
           ai={capabilities.ai}
-          pending={pending || status === 'conflict' || locked || recovering}
+          pending={pending || status === 'conflict' || locked || recovering || deleted || remotePending}
           synced={synced}
           generating={generating}
           reviewed={reviewed}

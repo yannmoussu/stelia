@@ -1,5 +1,5 @@
 import {
-  ConsultationSchema, ConsultationPageSchema,
+  ConsultationSchema, ConsultationPageSchema, SyncVersionSchema,
   type CreateConsultationInput, type UpdateConsultationInput, type SaveTranscriptInput, type ReviewInput,
 } from '@stelia/contracts';
 import { request, requestWithoutResponse } from './http';
@@ -13,6 +13,11 @@ function context(userId: string, signal?: AbortSignal) {
 }
 
 export const consultationService = {
+  async revision(userId: string, signal: AbortSignal, id?: string) {
+    const path = id ? '/sync/' + encodeURIComponent(id) : '/sync';
+    const result = await request(path, SyncVersionSchema, { ...context(userId, signal), timeoutMs: 6000 });
+    return result.revision;
+  },
   getConsultations(userId: string, cursor: string | null, signal?: AbortSignal) {
     const query = new URLSearchParams({ limit: '30' });
     if (cursor) query.set('cursor', cursor);

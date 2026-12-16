@@ -25,7 +25,7 @@ vi.mock('../auth/context', async () => {
 });
 vi.mock('../features/measure', () => ({ measure: vi.fn() }));
 vi.mock('../services/consultationService', () => ({ consultationService: {
-  getConsultation: vi.fn(), saveTranscript: vi.fn(), structure: vi.fn(), review: vi.fn(),
+  revision: vi.fn(), getConsultation: vi.fn(), saveTranscript: vi.fn(), structure: vi.fn(), review: vi.fn(),
 } }));
 
 const recognitions: FakeRecognition[] = [];
@@ -54,6 +54,7 @@ beforeEach(() => {
   auth.locked = false;
   auth.session = { user: { id: userId, username: 'alice' } };
   server = consultationFixture();
+  vi.mocked(consultationService.revision).mockImplementation(async () => server.revision);
   vi.mocked(consultationService.getConsultation).mockImplementation(async (id) => id === secondConsultationId ? consultationFixture({ id, patient: { nom: 'Durand', prenom: 'Bob', date_naissance: null }, transcript: 'Dossier B' }) : server);
   vi.mocked(consultationService.saveTranscript).mockImplementation(async (_id, input) => { server = { ...server, transcript: input.transcript, revision: input.expectedRevision + 1 }; return server; });
   vi.stubGlobal('SpeechRecognition', class extends FakeRecognition { constructor() { super(); recognitions.push(this); } });
@@ -61,6 +62,38 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('workspace data safety', () => {
+  it('only reloads a changed revision and keeps local report edits for review', async () => {
+    renderWorkspace();
+    await screen.findByLabelText('Observations et transcription');
+    fireEvent.focus(window);
+    await waitFor(() => expect(consultationService.revision).toHaveBeenCalled());
+    expect(consultationService.getConsultation).toHaveBeenCalledTimes(1);
+    server = { ...server, transcript: 'Dicté au téléphone', revision: 2 };
+    fireEvent.focus(window);
+    await waitFor(() => expect(textInput().value).toBe('Dicté au téléphone'));
+    await userEvent.click(screen.getByText('Rédiger manuellement'));
+    server = { ...server, transcript: 'Autre version', revision: 3 };
+    fireEvent.focus(window);
+    const refresh = await screen.findByText('Actualiser en gardant mes corrections');
+    expect(textInput().value).toBe('Dicté au téléphone');
+    await userEvent.click(refresh);
+    expect(textInput().value).toBe('Autre version');
+    expect(screen.getByText('Rédaction manuelle')).toBeTruthy();
+  });
+
+  it('ignores a late remote read when typing began on this device', async () => {
+    renderWorkspace();
+    await screen.findByLabelText('Observations et transcription');
+    const reply = deferred<Consultation>();
+    vi.mocked(consultationService.getConsultation).mockReturnValueOnce(reply.promise);
+    vi.mocked(consultationService.revision).mockResolvedValueOnce(2);
+    fireEvent.focus(window);
+    await waitFor(() => expect(consultationService.getConsultation).toHaveBeenCalledTimes(2));
+    fireEvent.change(textInput(), { target: { value: 'Local' } });
+    await act(async () => { reply.resolve({ ...server, revision: 2, transcript: 'Téléphone' }); await reply.promise; });
+    expect(textInput().value).toBe('Local');
+  });
+
   it('persists undo before leaving even if the previous autosave already committed but has not replied', async () => {
     const reply = deferred<Consultation>();
     const original = server.transcript;
