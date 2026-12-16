@@ -7,7 +7,7 @@ import {
 } from '@stelia/contracts';
 import { AppError, conflict, notFound } from '../api/errors.js';
 import type { ConsultationRepository } from '../repositories/consultation.repository.js';
-import { DisabledAIService, type AIService } from './ai.service.js';
+import { DisabledAIService, GenerationRejected, type AIService } from './ai.service.js';
 import type { GenerationBudget } from '../billing/usage.js';
 
 type CreateInput = z.infer<typeof CreateConsultationSchema>;
@@ -120,7 +120,9 @@ export class ConsultationService {
       if (!result.success) throw new AppError(502, 'AI_INVALID_RESPONSE', 'La réponse IA ne respecte pas le schéma médical.');
       data = result.data;
     } catch (error) {
-      reservation.fail();
+      // A known refusal may be retried by the user. Preserve ambiguous charges for reconciliation.
+      if (error instanceof GenerationRejected) reservation.release();
+      else reservation.fail();
       if (error instanceof AppError) throw error;
       throw new AppError(502, 'AI_UNAVAILABLE', 'Le service IA est indisponible.');
     }

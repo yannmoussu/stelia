@@ -2,7 +2,7 @@ import { medicalReportJsonSchema, MedicalReportSchema, type MedicalReport } from
 import { z } from 'zod';
 import { AppError } from '../api/errors.js';
 import { requestAIJson } from './ai-http.js';
-import type { AIService } from './ai.service.js';
+import { GenerationRejected, type AIService } from './ai.service.js';
 
 const model = 'gemini-3.1-flash-lite';
 const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
@@ -33,9 +33,9 @@ const envelope = z.object({
 });
 
 function rejection(status: number) {
-  if (status === 429) return new AppError(429, 'AI_RATE_LIMIT', 'Limite Gemini atteinte. Vérifiez le quota dans Google AI Studio. La saisie manuelle reste disponible.');
-  if (status === 401 || status === 403) return new AppError(502, 'AI_ACCESS_DENIED', 'Accès Gemini refusé. Vérifiez la clé et les droits du projet dans Google AI Studio.');
-  if (status === 400 || status === 404) return new AppError(502, 'AI_REQUEST_REJECTED', 'Requête refusée par Gemini. Vérifiez la clé et la disponibilité du modèle.');
+  if (status === 429) return new GenerationRejected(429, 'AI_RATE_LIMIT', 'Limite Gemini atteinte. Vérifiez le quota dans Google AI Studio. La saisie manuelle reste disponible.');
+  if (status === 401 || status === 403) return new GenerationRejected(502, 'AI_ACCESS_DENIED', 'Accès Gemini refusé. Vérifiez la clé et les droits du projet dans Google AI Studio.');
+  if (status === 400 || status === 404) return new GenerationRejected(502, 'AI_REQUEST_REJECTED', 'Requête refusée par Gemini. Vérifiez la clé et la disponibilité du modèle.');
   return new AppError(502, 'AI_UNAVAILABLE', 'Gemini est indisponible. Vos observations sont conservées.');
 }
 function invalidResponse() {

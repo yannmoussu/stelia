@@ -2,6 +2,9 @@ import { medicalReportJsonSchema } from '@stelia/contracts';
 import { requestAIJson } from './ai-http.js';
 import { AppError } from '../api/errors.js';
 
+/** A provider explicitly refused the request before generation. No automatic retry. */
+export class GenerationRejected extends AppError {}
+
 export interface AIService {
   readonly provider: string;
   readonly model: string;

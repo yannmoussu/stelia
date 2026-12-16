@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyMedicalReport } from '@stelia/contracts';
+import { randomUUID } from 'node:crypto';
+import { createApp } from '../src/api/app.js';
+import { hashPassword } from '../src/auth/password.js';
 import { GeminiAIService } from '../src/services/gemini.service.js';
 
 const key = 'synthetic-key-for-tests-only';
@@ -61,6 +64,44 @@ describe('Gemini developer adapter', () => {
     expect(String(failure)).not.toContain(transcript);
     expect(fetch).toHaveBeenCalledOnce();
   });
+
+  it.each([[429, true], [403, true], [503, false]] as const)(
+    'protects private data and allows a user retry only on a definite rejection (%i)', async (status, canRetry) => {
+      const fetch = vi.fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(new Response('private diagnostics', { status }))
+        .mockResolvedValueOnce(Response.json(candidate(text)));
+      vi.stubGlobal('fetch', fetch);
+      const id = randomUUID();
+      const password = 'example-password-only';
+      const app = await createApp({
+        users: [{ id, username: 'demo', passwordHash: await hashPassword(password) }],
+        databasePath: ':memory:', pilotMode: true, aiService: service, monthlyGenerations: 1,
+      });
+      try {
+        const session = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'demo', password } });
+        const headers = { cookie: String(session.headers['set-cookie']).split(';')[0]!, 'x-stelia-user': id };
+        const created = await app.inject({ method: 'POST', url: '/api/consultations', headers, payload: {
+          patient: { nom: 'Fictif-test', prenom: null, date_naissance: null },
+          consultationType: 'assessment', consultationDate: '2026-03-01', transcript, notes: 'Note-confidentielle',
+        } });
+        expect(created.statusCode).toBe(201);
+        const url = '/api/consultations/' + created.json().id;
+        const generate = () => app.inject({ method: 'POST', url: url + '/structure', headers, payload: { expectedRevision: 1 } });
+        const first = await generate();
+        expect(first.statusCode).toBe(status === 429 ? 429 : 502);
+        expect(first.body).not.toContain('private diagnostics');
+        expect(fetch).toHaveBeenCalledOnce();
+        expect(String(fetch.mock.calls[0]![1]?.body)).not.toMatch(/Fictif-test|Note-confidentielle/);
+        expect((await app.inject({ url, headers })).json()).toMatchObject({ transcript, revision: 1, reportProposal: null });
+        const retry = await generate();
+        expect(retry.statusCode).toBe(canRetry ? 200 : 409);
+        expect(fetch).toHaveBeenCalledTimes(canRetry ? 2 : 1);
+        if (canRetry) expect(retry.json()).toMatchObject({
+          validatedReport: null, reportProposal: { data: report, provider: 'Google Gemini', model: service.model },
+        });
+      } finally { await app.close(); }
+    },
+  );
 
   it('rejects missing credentials and header injection before sending anything', () => {
     for (const value of ['', ' ', key + '\r\nX-Test: value']) expect(() => new GeminiAIService(value)).toThrow(/Clé/);

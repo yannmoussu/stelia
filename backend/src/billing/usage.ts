@@ -6,6 +6,7 @@ export interface Reservation {
   readonly id: string;
   complete(): void;
   fail(): void;
+  release(): void;
 }
 
 export interface GenerationBudget {
@@ -95,10 +96,12 @@ export class UsageLedger implements GenerationBudget {
       this.db.exec('ROLLBACK');
       throw error;
     }
-    const settle = (state: 'completed' | 'uncertain') => {
+    const settle = (state: 'completed' | 'uncertain' | 'void') => {
       this.db.prepare("UPDATE api_usage SET state=? WHERE id=? AND state='pending'").run(state, id);
     };
-    return { id, complete: () => settle('completed'), fail: () => settle('uncertain') };
+    return {
+      id, complete: () => settle('completed'), fail: () => settle('uncertain'), release: () => settle('void'),
+    };
   }
 }
 
