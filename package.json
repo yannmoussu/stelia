@@ -13,6 +13,7 @@
     "start": "node backend/dist/api/server.js --railway-pilot",
     "test:hosted": "node --test scripts/test-hosted.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run test:hosted",
+    "dev:gemini": "VITE_API_BASE_URL=/api npm run build && node backend/dist/api/gemini-preview.js",
     "dev:mobile": "npm run build:contracts && npm run build --workspace backend && node scripts/mobile-preview.mjs",
     "dev:backend": "npm run build:contracts && npm run dev --workspace backend",
     "dev:frontend": "npm run build:contracts && npm run dev --workspace frontend"

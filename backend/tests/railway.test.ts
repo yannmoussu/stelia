@@ -27,7 +27,7 @@ describe('Railway private pilot', () => {
     const config = readRailwayPilot({
       ...env, PORT: '4567', HOST: 'localhost', SQLITE_PATH: ':memory:',
       STELIA_REGISTRATION: 'true', STELIA_USERS_JSON: 'invalid', STELIA_SECURE_COOKIES: 'false',
-      AI_APPROVED: 'true', STT_APPROVED: 'true', STRIPE_ALLOW_LIVE: 'true', STELIA_METRICS: 'true',
+      GEMINI_API_KEY: 'synthetic-key-for-tests-only', AI_APPROVED: 'true', STT_APPROVED: 'true', STRIPE_ALLOW_LIVE: 'true', STELIA_METRICS: 'true',
       CORS_ORIGIN: 'https://other.invalid',
     }, mounted);
     expect(config).toMatchObject({

@@ -303,6 +303,16 @@ describe('workspace data safety', () => {
     expect(screen.queryByRole('button', { name: 'Copier le texte' })).toBeNull();
   });
 
+  it('explains the external transfer before any Gemini request and hides the unreachable phone flow', async () => {
+    renderWorkspace(undefined, false, { ...unavailable, ai: true, pilot: true, localGemini: true });
+    await screen.findByLabelText('Observations et transcription');
+    expect(screen.getByText(/envoie tout le texte des observations à Google/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Dicter avec mon téléphone' })).toBeNull();
+    expect(consultationService.structure).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Rédiger manuellement' }));
+    expect(consultationService.structure).not.toHaveBeenCalled();
+  });
+
   it('keeps a previously validated report unchanged when IA generation fails', async () => {
     const data = createEmptyMedicalReport(); data.conclusion.synthese_clinique = 'Conclusion déjà validée';
     server = consultationFixture({ validatedReport: { id: secondConsultationId, amendmentOf: null, proposalId: null, version: 1, schemaVersion: '1.0', data, sourceTranscript: 'Observations existantes', sourceRevision: 1, generatedAt: '2026-10-12T10:00:00.000Z', reviewedAt: '2026-10-12T10:01:00.000Z', provider: 'manual', model: 'human' }, status: 'completed' });

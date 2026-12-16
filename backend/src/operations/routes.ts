@@ -5,7 +5,7 @@ import type { AppContext } from '../api/app.js';
 import type { Configuration } from '../config/env.js';
 import { AppError } from '../api/errors.js';
 
-export function registerOperations(app:FastifyInstance, {storage,auth}:AppContext, config:Configuration) {
+export function registerOperations(app:FastifyInstance, {storage,auth}:AppContext, config:Pick<Configuration, 'metrics' | 'publicFeatures'>) {
   const db=storage.database;
   db.exec(`
     CREATE TABLE IF NOT EXISTS support_requests (

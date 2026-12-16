@@ -22,12 +22,13 @@ export interface AppContext {
   storage: SqliteStorage;
   auth: AuthService;
   budget: UsageLedger;
+  consultations: ConsultationService;
 }
 
 export interface AppOptions {
   registrationOpen?: boolean;
   pilotMode?: boolean;
-  publicFeatures?: { speech: boolean; serverSpeech: boolean; ai: boolean; priceCents: number };
+  publicFeatures?: Pick<Capabilities, 'speech' | 'serverSpeech' | 'ai' | 'priceCents' | 'localGemini'>;
   stripe?: StripeConfig;
   stripeClient?: Stripe;
   monthlyGenerations?: number;
@@ -103,6 +104,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     await app.register(healthRoutes, { checkStorage: () => storage.checkWritable() });
     app.get('/api/capabilities', (): Capabilities => ({
       ai: features.ai, speech: features.speech, serverSpeech: features.serverSpeech,
+      ...(features.localGemini && { localGemini: true as const }),
       priceCents: features.priceCents, monthlyGenerations, monthlyMinutes, registration, billing: !!stripe, pilot,
     }));
     app.post('/api/auth/register', async (request, reply) => {
@@ -133,7 +135,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     registerBilling(app, auth, budget, stripe, pilot, now, hasPaidService);
     deviceRoutes(app, service, auth, now);
     await app.register(async (scope) => { await consultationRoutes(scope, service, auth); });
-    if (options.registerExtras) await options.registerExtras(app, { storage, auth, budget });
+    if (options.registerExtras) await options.registerExtras(app, { storage, auth, budget, consultations: service });
     await app.ready();
     return app;
   } catch (error) {

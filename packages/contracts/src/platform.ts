@@ -11,6 +11,7 @@ export type Pairing = z.infer<typeof PairingSchema>;
 
 export const CapabilitiesSchema = z.strictObject({
   ai: z.boolean(), speech: z.boolean(), serverSpeech: z.boolean(),
+  localGemini: z.literal(true).optional(),
   priceCents: z.number().int().positive(),
   monthlyGenerations: z.number().int().nonnegative(),
   monthlyMinutes: z.number().int().nonnegative(),

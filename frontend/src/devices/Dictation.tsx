@@ -21,7 +21,7 @@ interface Props {
 }
 
 export function Dictation({ owner, consultationId, recorder, busy, recording, ready, onFinalSegment, onActivityChange, onExpired }: Props) {
-  const { speech, serverSpeech } = useCapabilities();
+  const { speech, serverSpeech, localGemini } = useCapabilities();
   const location = useLocation();
   const [mobile] = useState(() => location.state?.phone === true || phoneDevice());
   const [mode, setMode] = useState<'choice'|'local'|'phone'>(mobile ? 'local' : 'choice');
@@ -29,6 +29,10 @@ export function Dictation({ owner, consultationId, recorder, busy, recording, re
   const props = { ref:recorder, onFinalSegment, onActivityChange, disabled:busy };
   const button = 'flex items-center gap-3 w-full rounded-2xl p-3 text-left bg-white/80 border border-blue-100 hover:border-blue-400 hover:shadow-sm transition';
   const icon = 'shrink-0 rounded-xl bg-blue-50 text-brand-blue p-2.5';
+
+  if (localGemini) return speech && getBrowserRecognitionFactory()
+    ? <RecorderPanel {...props}/>
+    : <p className="text-sm text-slate-600">Utilisez le champ ci-dessous pour saisir vos observations fictives.</p>;
 
   if (mode === 'choice') return <div className="space-y-2.5 text-sm font-bold">
     <button type="button" disabled={busy} className={button} onClick={() => setMode('local')}>

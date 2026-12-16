@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { createEmptyMedicalReport, type Consultation } from '@stelia/contracts';
+import { useCapabilities } from '../../features/capabilities';
 import { measure } from '../../features/measure';
 import { currentProposal, sourceMatches, type ReportDraft } from '../../domain/reportDraft';
 import { MedicalReportEditor } from './MedicalReportEditor';
@@ -29,6 +30,7 @@ const secondary = 'text-brand-blue text-sm font-medium disabled:opacity-50';
 export function ReportReview({
   consultation, userId, text, draft, modified, ai, pending, synced, generating, reviewed, error, onEdit, onReview, onValidate, onGenerate,
 }: Props) {
+  const { localGemini } = useCapabilities();
   const edited = useRef(new Set<string>());
   const { validatedReport: validated, reportHistory } = consultation;
   const outdated = validated && (validated.sourceTranscript !== text || text !== consultation.transcript);
@@ -38,9 +40,15 @@ export function ReportReview({
 
   return <section className="glass-panel p-4 sm:p-6" aria-labelledby="report-title">
     <h2 id="report-title" className="text-lg font-bold mb-3">Compte rendu médical</h2>
-    <p className="text-sm text-slate-600 mb-4">{ai
+    {localGemini && <div className="mb-4 rounded-xl bg-blue-50 text-blue-950 p-4 text-sm">
+      <strong>Essai Gemini · Cas fictifs uniquement</strong>
+      <p className="mt-1">Le bouton de génération envoie tout le texte des observations à Google.
+        Retirez les informations personnelles avant l’envoi. Vérifiez chaque mesure et chaque œil avant de valider.</p>
+      <p className="mt-2">Cet espace est temporaire. Téléchargez votre PDF avant de fermer le serveur local.</p>
+    </div>}
+    {!localGemini && <p className="text-sm text-slate-600 mb-4">{ai
       ? 'La génération envoie vos observations au service IA configuré. Relisez chaque valeur avant validation.'
-      : 'La génération assistée est indisponible. Vous pouvez rédiger et valider un compte rendu manuellement.'}</p>
+      : 'La génération assistée est indisponible. Vous pouvez rédiger et valider un compte rendu manuellement.'}</p>}
     <div className="flex items-center flex-wrap gap-3 mb-4">
       {ai && <button type="button" onClick={onGenerate} disabled={pending || modified || !text.trim()} className={primary}>
         {generating ? 'Génération en cours…' : 'Générer une proposition'}

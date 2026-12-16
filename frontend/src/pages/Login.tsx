@@ -38,18 +38,18 @@ export function LoginForm({ onSuccess, requiredUsername }: { onSuccess?: () => v
 
 export function Login() {
   const { session } = useAuth();
-  const { registration, pilot } = useCapabilities();
+  const { registration, pilot, localGemini } = useCapabilities();
   const { state } = useLocation();
   const from = typeof state?.from === 'string' && /^\/(?:dicter#[a-zA-Z0-9_-]{43}|app|account(?:\?[^#]*)?|consultation\/(?:new|[\da-f-]+))$/i.test(state.from) ? state.from : '/app';
   if (session) return <Navigate to={from} replace />;
   return <IdentityCard title="Connexion à Stelia">
     {from.startsWith('/dicter#') && <p className="text-sm text-slate-600">Connectez-vous avec le compte utilisé sur l’ordinateur pour ouvrir la consultation.</p>}
     {pilot && <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-950">
-      Espace d’essai · Utilisez uniquement des cas fictifs.
+      {localGemini ? 'Essai Gemini sur ce Mac. Utilisez le mot de passe temporaire du terminal et uniquement des cas fictifs.' : 'Espace d’essai · Utilisez uniquement des cas fictifs.'}
     </p>}
     <LoginForm />
     <div className="flex flex-wrap gap-3 justify-between">
-      <Link to="/recover" className="contact">Mot de passe oublié ?</Link>
+      {!localGemini && <Link to="/recover" className="contact">Mot de passe oublié ?</Link>}
       {registration && <Link to="/register" className="contact">Créer un compte</Link>}
     </div>
   </IdentityCard>;
