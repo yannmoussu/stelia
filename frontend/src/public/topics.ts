@@ -11,7 +11,7 @@ export function classify(input: string): Topic | 'clinical' {
   if (/diagnost|patient|symptome|medical|traitement|prescri|urgence|douleur|clinique|ordonnance|pathologie|soigner|diplopie/.test(query)) return 'clinical';
   if (/paiement|prelev|factur|rembours|abonne|conteste|resili|carte|quota|tarif|prix|payer/.test(query)) return 'billing';
   if (/export|copier|pdf|imprim|partager|coller/.test(query)) return 'export';
-  if (/dict|micro|transcri|gener|enregistr|\bia\b|vocal|voix/.test(query)) return 'speech';
+  if (/telephone|mobile|qr code|synchronis|scanner|dict|micro|transcri|gener|enregistr|\bia\b|vocal|voix/.test(query)) return 'speech';
   if (/mot de passe|connexion|identifiant|inscri|compte|code|recuper|connecter/.test(query)) return 'account';
   return 'other';
 }

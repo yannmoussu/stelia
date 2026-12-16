@@ -11,6 +11,7 @@ describe('local help', () => {
     ['contester mon prélèvement','billing'],
     ['copier mon compte rendu','export'],
     ['le microphone est bloqué','speech'],
+    ['scanner le QR code du téléphone','speech'],
     ['accès non autorisé à un dossier patient','incident'],
     ['proposer un traitement au patient','clinical'],
     ['récupérer mon mot de passe','account'],

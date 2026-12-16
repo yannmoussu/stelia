@@ -11,6 +11,7 @@
     "test": "npm run build:contracts && npm run test --workspaces --if-present",
     "build": "npm run build --workspaces",
     "check": "npm run typecheck && npm test && npm run build",
+    "dev:mobile": "npm run build:contracts && npm run build --workspace backend && node scripts/mobile-preview.mjs",
     "dev:backend": "npm run build:contracts && npm run dev --workspace backend",
     "dev:frontend": "npm run build:contracts && npm run dev --workspace frontend"
   }

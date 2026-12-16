@@ -13,7 +13,7 @@ const guides: Record<Intent,string> = {
   billing: 'Dans « Mon compte », vérifiez les quotas et la date de renouvellement. Le portail de facturation permet de gérer votre abonnement lorsqu’il est activé. Pour une contestation de prélèvement, adressez une demande à l’équipe.',
   export: 'Ouvrez une consultation, puis validez le compte rendu après relecture. Vous pourrez alors copier le texte ou imprimer le document. Si le presse-papiers est bloqué, utilisez l’impression.',
   account: 'Utilisez votre identifiant et le code de récupération remis à l’inscription pour changer de mot de passe. Si votre compte a été créé par votre établissement, contactez son administrateur.',
-  speech: 'Vérifiez les services actifs et vos quotas dans « Mon compte ». Pour dicter, autorisez le micro dans le navigateur. Si le service est indisponible, la rédaction manuelle reste ouverte.',
+  speech: 'Vérifiez les services actifs et vos quotas dans « Mon compte ». Dans la consultation sur ordinateur, choisissez « Dicter avec mon téléphone ». Sur le téléphone connecté au même compte, ouvrez « Mes consultations », puis « Scanner un QR code ». Touchez « Dicter ». Si vous ouvrez directement le dossier sur le téléphone, la synchronisation fonctionne aussi sans QR code. Seuls les mots confirmés et sauvegardés apparaissent sur l’autre appareil.',
   other: 'Je peux vous guider sur les sujets proposés ci-dessus. Pour une autre question technique, sélectionnez un motif dans votre compte et adressez une demande à l’équipe.',
 };
 export default function Help() {
@@ -61,6 +61,14 @@ export default function Help() {
           </div>}
         </div>
       </div>
+      <details className="glass-panel p-5 sm:p-8 mt-5">
+        <summary className="font-bold">Installer Stelia sur mon téléphone</summary>
+        <div className="mt-4 text-slate-700 space-y-3">
+          <p>Ouvrez Stelia depuis votre téléphone à la même adresse HTTPS que sur l’ordinateur.</p>
+          <p>Sur iPhone, dans Safari, touchez Partager puis « Sur l’écran d’accueil ». Sur Android, ouvrez le menu du navigateur et choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
+          <p>Ouvrez l’icône Stelia et connectez-vous au même compte. Utilisez le scanner intégré pour garder cette session. Une connexion au serveur est nécessaire.</p>
+        </div>
+      </details>
       <div className="flex flex-wrap gap-5 py-5"><Contacts/><Link to="/app" className="contact">Accéder à mes consultations</Link></div>
     </main>
   </div>;
