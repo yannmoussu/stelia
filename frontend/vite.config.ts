@@ -8,6 +8,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  // Keep the embedded font subset on the same origin under the hosted CSP.
+  build: { assetsInlineLimit: 0 },
   server: {
     proxy: { '/api': 'http://127.0.0.1:3000' },
   },

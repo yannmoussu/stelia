@@ -55,7 +55,7 @@ function Price() {
 }
 
 export default function Home() {
-  const {registration} = useCapabilities();
+  const { registration, pilot, ai } = useCapabilities();
   return <div className="home">
     <a className="skip" href="#contenu">Aller au contenu</a>
     <Header/>
@@ -65,9 +65,11 @@ export default function Home() {
           <a className="sample liquid" href="#demo" aria-label="Voir la simulation de dictée"><span><Mic size={23}/></span><Wave/><span>00:12</span></a>
         </div>
         <div className="hero-copy">
-          <p className="eyebrow"><span/>Assistant IA pour orthoptistes</p>
+          <p className="eyebrow"><span/>{pilot && !ai ? 'Espace pilote pour orthoptistes' : 'Assistant IA pour orthoptistes'}</p>
           <h1>Vos bilans<br/>orthoptiques,<br/><em>à voix haute.</em></h1>
-          <p className="intro">Dictez vos observations. Stelia les organise en un compte rendu structuré, prêt à relire et à partager.</p>
+          <p className="intro">{pilot && !ai
+            ? 'Dictez un cas fictif sur votre téléphone ou votre ordinateur. Relisez vos observations, rédigez votre bilan et téléchargez le PDF.'
+            : 'Dictez vos observations. Stelia les organise en un compte rendu structuré, prêt à relire et à partager.'}</p>
           <div className="hero-cta">
             <a className="glass-action" href="#demo"><Play size={16} fill="currentColor"/>Voir la démo</a>
             {registration ? <Link className="liquid" to="/register">Créer mon espace <ArrowUpRight size={18}/></Link> :

@@ -38,6 +38,7 @@ test('one origin serves the built website, direct mobile links and distinct JSON
     const response = await app.inject(url);
     assert.equal(response.statusCode, 200, url);
     assert.match(response.headers['cache-control'], /immutable/);
+    if (url.endsWith('.css')) assert.doesNotMatch(response.body, /data:font/);
   }
   assert.equal((await app.inject('/stelia.webmanifest')).json().start_url, '/app');
   assert.equal((await app.inject('/readyz')).json().status, 'ready');

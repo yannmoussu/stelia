@@ -31,6 +31,16 @@ describe('public demo', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('describes the private manual pilot without promising automatic generation', () => {
+    render(<MemoryRouter><CapabilityContext.Provider value={{ ...unavailable, pilot: true, speech: true }}>
+      <Home/>
+    </CapabilityContext.Provider></MemoryRouter>);
+    expect(screen.getByText('Espace pilote pour orthoptistes')).toBeTruthy();
+    expect(screen.getByText(/Dictez un cas fictif/)).toBeTruthy();
+    expect(screen.queryByRole('link', {name:'Créer mon espace'})).toBeNull();
+    expect(screen.getByRole('link', {name:'Se connecter'}).getAttribute('href')).toBe('/login');
+  });
+
   it('shows the configured price and limits and links only to open registration', () => {
     render(<MemoryRouter><CapabilityContext.Provider value={{ ...unavailable, registration:true, priceCents:2490, monthlyMinutes:90, monthlyGenerations:30 }}>
       <Home/>
