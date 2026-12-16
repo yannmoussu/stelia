@@ -94,6 +94,21 @@ describe('workspace data safety', () => {
     expect(server.transcript).toBe('Observations existantes Définitif');
   });
 
+  it('stops a phone recording and saves late final words when the app is hidden', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches:true }));
+    renderWorkspace();
+    await userEvent.click(await screen.findByText('Dicter'));
+    const mic = recognitions[0]!;
+    act(() => { mic.onstart?.(); });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      fireEvent(document, new Event('visibilitychange'));
+      expect(mic.stop).toHaveBeenCalledOnce();
+      act(() => { mic.result([['Dernier segment', true]]); mic.onend?.(); });
+      await waitFor(() => expect(server.transcript).toBe('Observations existantes Dernier segment'));
+    } finally { hidden.mockRestore(); }
+  });
+
   it('keeps the mobile keyboard available without any active provider', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches:true }));
     renderWorkspace(undefined, false, unavailable);
@@ -182,6 +197,22 @@ describe('workspace data safety', () => {
     expect(await screen.findByText('Consultations destination')).toBeTruthy();
     expect(server.transcript).toBe('Observations existantes Final tardif');
   });
+  it('resumes a failed mobile save on reconnect and stops retrying on a conflict', async () => {
+    vi.mocked(consultationService.saveTranscript)
+      .mockRejectedValueOnce(new ApiError('Hors ligne', 0))
+      .mockRejectedValueOnce(new ApiError('Conflit de révision', 409, 'REVISION_CONFLICT'));
+    renderWorkspace();
+    fireEvent.change(await screen.findByLabelText('Observations et transcription'), { target: { value:'Texte local' } });
+    await userEvent.click(screen.getByText('Sauvegarder'));
+    await screen.findByText('Brouillon non sauvegardé');
+    fireEvent(window, new Event('online'));
+    await screen.findByText('Comparer la version serveur');
+    fireEvent(window, new Event('online'));
+    expect(consultationService.saveTranscript).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(consultationService.saveTranscript).mock.calls[1][1]).toEqual({expectedRevision:1, transcript:'Texte local'});
+    expect(textInput().value).toBe('Texte local');
+  });
+
   it('keeps failed observations visible and blocks leaving until the user resolves the failure', async () => {
     vi.mocked(consultationService.saveTranscript).mockRejectedValue(new ApiError('Sauvegarde impossible', 503));
     renderWorkspace(); await screen.findByLabelText('Observations et transcription');

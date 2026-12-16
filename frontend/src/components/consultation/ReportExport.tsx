@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ClipboardCopy, Download, Printer } from 'lucide-react';
+import { ClipboardCopy, Printer } from 'lucide-react';
 import type { Consultation } from '@stelia/contracts';
-import { consultationService } from '../../services/consultationService';
-import { errorMessage } from '../../services/http';
+import { DownloadPdf } from './DownloadPdf';
 import { measureConsultation } from '../../features/measure';
 import { asText, exportValidatedReport } from '@stelia/contracts/report';
 
@@ -57,43 +56,7 @@ function printReport(report: ReturnType<typeof exportValidatedReport>) {
 export function ReportExport({ consultation, userId }: { consultation: Consultation; userId: string }) {
   const [feedback, setFeedback] = useState('');
   const pendingPrint = useRef<(() => void) | null>(null);
-  const download = useRef<AbortController | null>(null);
-  const objectUrl = useRef<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  useEffect(() => () => {
-    pendingPrint.current?.();
-    download.current?.abort();
-    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
-  }, [consultation.revision]);
-
-  async function pdf() {
-    if (download.current) return;
-    const controller = new AbortController();
-    download.current = controller;
-    setCreating(true);
-    setFeedback('');
-    try {
-      const file = await consultationService.downloadPdf(consultation.id, consultation.revision, userId, controller.signal);
-      if (controller.signal.aborted) return;
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(file);
-      objectUrl.current = url;
-      link.href = url;
-      link.download = 'compte-rendu-v' + consultation.validatedReport!.version + '.pdf';
-      document.body.append(link);
-      try { link.click(); } finally { link.remove(); }
-      window.setTimeout(() => {
-        URL.revokeObjectURL(url);
-        if (objectUrl.current === url) objectUrl.current = null;
-      }, 30_000);
-      measureConsultation(userId, consultation.id, 'export');
-    } catch (e) {
-      if (!controller.signal.aborted) setFeedback(errorMessage(e));
-    } finally {
-      download.current = null;
-      if (!controller.signal.aborted) setCreating(false);
-    }
-  }
+  useEffect(() => () => { pendingPrint.current?.(); }, []);
   async function copy() {
     try {
       await navigator.clipboard.writeText(asText(exportValidatedReport(consultation)));
@@ -112,9 +75,7 @@ export function ReportExport({ consultation, userId }: { consultation: Consultat
   const style = 'inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-brand-blue hover:border-brand-blue';
   return <div className="mt-4">
     <div className="flex flex-wrap gap-2">
-      <button type="button" className="glass-action" disabled={creating} onClick={() => void pdf()}>
-        <Download size={17} aria-hidden="true"/>{creating ? 'Création du PDF…' : 'Télécharger le PDF'}
-      </button>
+      <DownloadPdf consultation={consultation} userId={userId} version={consultation.validatedReport?.version}/>
       <button type="button" className={style} onClick={() => void copy()}><ClipboardCopy size={16} aria-hidden="true" />Copier le texte</button>
       <button type="button" className={style} onClick={print}><Printer size={16} aria-hidden="true" />Imprimer ou enregistrer en PDF</button>
     </div>

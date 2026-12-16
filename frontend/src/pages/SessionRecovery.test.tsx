@@ -13,7 +13,7 @@ import { consultationFixture, consultationId, secondConsultationId, userId } fro
 const auth = vi.hoisted(() => ({ login: vi.fn() }));
 vi.mock('../features/measure', () => ({ measureConsultation: vi.fn() }));
 vi.mock('../auth/context', () => ({ useAuth: () => ({ session: { user: { id: '123e4567-e89b-42d3-a456-426614174002', username: 'alice' } }, login: auth.login }) }));
-vi.mock('../services/consultationService', () => ({ consultationService: { revision: vi.fn().mockResolvedValue(1), getConsultations: vi.fn(), createConsultation: vi.fn(), getConsultation: vi.fn(), saveTranscript: vi.fn(), structure: vi.fn(), review: vi.fn() } }));
+vi.mock('../services/consultationService', () => ({ consultationService: { downloadPdf: vi.fn(), revision: vi.fn().mockResolvedValue(1), getConsultations: vi.fn(), createConsultation: vi.fn(), getConsultation: vi.fn(), saveTranscript: vi.fn(), structure: vi.fn(), review: vi.fn() } }));
 
 beforeEach(() => { vi.clearAllMocks(); auth.login.mockResolvedValue(undefined); });
 function mount(path: string) {
@@ -68,6 +68,7 @@ describe('session recovery outside the editor', () => {
     expect(await screen.findByText('Léa Durand')).toBeTruthy();
     expect(screen.getAllByText('Alice Martin')).toHaveLength(1);
     expect(screen.getByText('Validé')).toBeTruthy();
+    expect(screen.getAllByRole('button', {name:'Télécharger le PDF'})).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Charger la suite' })).toBeNull();
     expect(consultationService.getConsultations).toHaveBeenLastCalledWith(userId, 'suite', expect.any(AbortSignal));
     await userEvent.type(screen.getByRole('searchbox'), 'durand lea');

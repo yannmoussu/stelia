@@ -130,6 +130,17 @@ function Workspace({ initial }: { initial: Consultation }) {
     if (speechError) throw speechError;
   }, [draft]);
 
+  // On a phone the browser may suspend the tab as soon as the screen locks.
+  // Stop capture, then flush any late final words through the normal serial writer.
+  useEffect(() => {
+    if (!speechActive || locked || recovering || pending) return;
+    const finish = () => {
+      if (document.hidden) void flush().catch((cause: unknown) => setOperationError(errorMessage(cause)));
+    };
+    document.addEventListener('visibilitychange', finish);
+    return () => document.removeEventListener('visibilitychange', finish);
+  }, [speechActive, locked, recovering, pending, flush]);
+
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (!unsaved) return;

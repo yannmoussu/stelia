@@ -30,5 +30,21 @@ export function useConsultationDraft(initial: Consultation, userId: string, lock
       document.removeEventListener('visibilitychange', hide);
     };
   }, [draft, locked, state.dirty, state.status]);
+  // Retry only failed network writes, always with the original expected
+  // revision. Conflicts, login failures and invalid input need a user action.
+  useEffect(() => {
+    if (locked || !state.dirty || state.status !== 'error' || state.failureStatus !== 0) return;
+    const tryAgain = () => {
+      if (!document.hidden && navigator.onLine !== false) void draft.save().catch(() => undefined);
+    };
+    const timer = window.setTimeout(tryAgain, 8000);
+    window.addEventListener('online', tryAgain);
+    document.addEventListener('visibilitychange', tryAgain);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', tryAgain);
+      document.removeEventListener('visibilitychange', tryAgain);
+    };
+  }, [draft, locked, state.dirty, state.status, state.failureStatus]);
   return { ...state, draft };
 }
