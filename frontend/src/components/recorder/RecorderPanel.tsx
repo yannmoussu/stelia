@@ -10,9 +10,10 @@ interface RecorderPanelProps {
   onFinalSegment: (segment: string) => void;
   onActivityChange: (active: boolean) => void;
   disabled?: boolean;
+  mobile?: boolean;
 }
 
-export const RecorderPanel = forwardRef<RecorderHandle, RecorderPanelProps>(function RecorderPanel({ onFinalSegment, onActivityChange, disabled = false }, ref) {
+export const RecorderPanel = forwardRef<RecorderHandle, RecorderPanelProps>(function RecorderPanel({ onFinalSegment, onActivityChange, disabled = false, mobile = false }, ref) {
   const { state, isListening, interimTranscript, error, start, stop, isSupported } = useSpeechRecognition({ onFinalSegment });
 
   useImperativeHandle(ref, () => ({ stop }), [stop]);
@@ -28,11 +29,12 @@ export const RecorderPanel = forwardRef<RecorderHandle, RecorderPanelProps>(func
           type="button"
           onClick={() => { if (isListening) void stop().catch(() => undefined); else start(); }}
           disabled={disabled || state === 'stopping'}
-          aria-label={isListening ? 'Arrêter la dictée' : 'Commencer la dictée'}
+          aria-label={isListening ? 'Arrêter la dictée' : mobile ? 'Dicter' : 'Commencer la dictée'}
           aria-pressed={isListening}
-          className={`w-16 h-16 rounded-full flex items-center justify-center text-white disabled:opacity-50 ${isListening ? 'bg-red-500' : 'bg-brand-blue hover:bg-brand-blue-dark'}`}
+          className={`${mobile ? 'w-full h-14 gap-2 font-semibold' : 'w-16 h-16'} rounded-full flex items-center justify-center text-white disabled:opacity-50 ${isListening ? 'bg-red-500' : 'bg-brand-blue hover:bg-brand-blue-dark'}`}
         >
           {isListening ? <Square size={26} fill="currentColor" aria-hidden="true" /> : <Mic size={26} aria-hidden="true" />}
+          {mobile && (isListening ? 'Arrêter la dictée' : 'Dicter')}
         </button>
       )}
       <p role="status" className="text-sm text-slate-600">

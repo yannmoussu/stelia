@@ -14,6 +14,7 @@ const ConsultationWorkspace = lazy(async () => ({ default:(await import('./pages
 const NewConsultation = lazy(async () => ({ default:(await import('./pages/NewConsultation')).NewConsultation }));
 const Account = lazy(async () => ({ default:(await import('./account/Account')).Account }));
 const Enroll = lazy(() => import('./pages/Enroll'));
+const JoinConsultation = lazy(() => import('./devices/JoinConsultation'));
 const Help = lazy(() => import('./public/Help'));
 
 function SessionLayout() { return <AuthProvider><SessionBoundary /></AuthProvider>; }
@@ -27,7 +28,7 @@ function Protected() {
   const { session } = useAuth();
   const location = useLocation();
   return session ? <BillingProvider key={session.user.id}><Outlet /></BillingProvider>
-    : <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
+    : <Navigate to="/login" state={{ from: location.pathname + location.search + (location.pathname === '/dicter' ? location.hash : '') }} replace />;
 }
 
 const router = createBrowserRouter([
@@ -39,6 +40,7 @@ const router = createBrowserRouter([
     { path: '/register', element: <Enroll /> },
     { path: '/recover', element: <Enroll recover /> },
     { element: <Protected />, children: [
+      { path: '/dicter', element: <JoinConsultation /> },
       { path: '/app', element: <Dashboard /> },
       { path: '/account', element: <Account /> },
       { path: '/consultation/new', element: <NewConsultation /> },

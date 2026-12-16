@@ -8,6 +8,8 @@ import { ConsultationList } from '../components/consultation/ConsultationList';
 import { consultationService } from '../services/consultationService';
 import { ApiError, errorMessage, isAbortError } from '../services/http';
 import { SessionRecovery } from '../auth/SessionRecovery';
+import { phoneDevice } from '../devices/pairing';
+import { ScanCode } from '../devices/ScanCode';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { useAuth } from '../auth/context';
 
@@ -17,6 +19,7 @@ export function Dashboard() {
   const { session, locked } = useAuth();
   const version = useRef<number | null>(null);
   const pages = useRef(0);
+  const [mobile] = useState(phoneDevice);
   const [owner] = useState(() => session!.user);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [consultations, setConsultations] = useState<ConsultationSummary[]>([]);
@@ -83,6 +86,7 @@ export function Dashboard() {
 
   return <div className="min-h-screen flex flex-col print:hidden"><Navbar /><main className="flex-1 px-4 py-8 sm:px-6 md:p-10 max-w-5xl mx-auto w-full">
     <PageHeader title="Mes consultations" subtitle="Reprenez une saisie ou retrouvez un compte rendu validé.">
+      {mobile && !locked && !needsLogin && <ScanCode/>}
       <Link to="/consultation/new" className="glass-action justify-center"><Plus size={18} aria-hidden="true" />Nouvelle consultation</Link>
     </PageHeader>
     {offline && <p role="status" className="mb-4 text-amber-900 text-sm">Synchronisation interrompue. Nouvelle tentative automatique.</p>}

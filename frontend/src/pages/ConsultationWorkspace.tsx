@@ -5,11 +5,11 @@ import { asText, exportValidatedReport } from '../domain/reportExport';
 import { currentProposal, reviewCommand, type ReportDraft } from '../domain/reportDraft';
 import { ReportReview } from '../components/consultation/ReportReview';
 import { useCapabilities } from '../features/capabilities';
-import { AudioImport } from '../features/AudioImport';
+import { Dictation } from '../devices/Dictation';
 import { Dialog } from '../components/common/Dialog';
 import { Navbar } from '../components/layout/Navbar';
 import { PageHeader } from '../components/layout/PageHeader';
-import { RecorderPanel, type RecorderHandle } from '../components/recorder/RecorderPanel';
+import type { RecorderHandle } from '../components/recorder/RecorderPanel';
 import { TranscriptBox } from '../components/recorder/TranscriptBox';
 import { PatientPanel } from '../components/consultation/PatientPanel';
 import { MedicalReportEditor } from '../components/consultation/MedicalReportEditor';
@@ -220,11 +220,10 @@ function Workspace({ initial }: { initial: Consultation }) {
           <button type="button" disabled={!canRefresh} className="mt-2 text-brand-blue font-semibold" onClick={() => applyRemote(remoteUpdate)}>Actualiser en gardant mes corrections</button>
         </div>}
         {capabilities.pilot && <p className="text-sm font-semibold text-blue-900">Espace pilote · Cas fictifs uniquement.</p>}
-        {!locked && !recovering && !deleted && (capabilities.serverSpeech
-          ? <AudioImport ref={attachRecorder} onFinalSegment={draft.append} onActivityChange={setSpeechActive} disabled={pending} />
-          : capabilities.speech
-            ? <RecorderPanel ref={attachRecorder} onFinalSegment={draft.append} onActivityChange={setSpeechActive} disabled={pending} />
-            : <p className="text-sm text-slate-600">La dictée est désactivée. Saisissez vos observations dans le champ ci-dessous.</p>)}
+        {!locked && !recovering && !deleted &&
+          <Dictation owner={owner.id} consultationId={consultation.id} recorder={attachRecorder}
+            busy={pending} recording={speechActive} ready={synced} onFinalSegment={draft.append}
+            onActivityChange={setSpeechActive} onExpired={() => setNeedsLogin(true)} />}
 
         <TranscriptBox text={text} onChange={draft.edit} disabled={pending || deleted} />
         <div className="flex flex-wrap items-center justify-between gap-3">

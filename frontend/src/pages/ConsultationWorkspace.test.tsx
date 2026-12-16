@@ -42,6 +42,9 @@ function renderWorkspace(path = `/consultation/${consultationId}`, strict = fals
 }
 function textInput() { return screen.getByLabelText('Observations et transcription') as HTMLTextAreaElement; }
 async function startSpeech() {
+  await screen.findByLabelText('Observations et transcription');
+  const computer = screen.queryByText('Dicter sur mon ordinateur');
+  if (computer) await userEvent.click(computer);
   await userEvent.click(await screen.findByRole('button', { name: 'Commencer la dictée' }));
   const recognition = recognitions.at(-1)!;
   act(() => { recognition.onstart?.(); });
@@ -62,6 +65,43 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('workspace data safety', () => {
+  it('offers the two sources without opening the computer microphone and revokes a closed QR code', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ id:consultationId, token:'a'.repeat(43), expiresIn:120000 }))
+      .mockResolvedValueOnce(new Response(null, {status:204}));
+    vi.stubGlobal('fetch', fetch);
+    renderWorkspace(undefined, true);
+    await userEvent.click(await screen.findByText('Dicter avec mon téléphone'));
+    expect(await screen.findByRole('img', { name:'QR code de la consultation' })).toBeTruthy();
+    expect(recognitions).toHaveLength(0);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/pairings', expect.objectContaining({ method:'POST', body:JSON.stringify({consultationId}) }));
+    await userEvent.click(screen.getByText('Changer d’appareil'));
+    expect(fetch).toHaveBeenLastCalledWith('/api/pairings/' + consultationId, expect.objectContaining({ method:'DELETE' }));
+    expect(screen.getByText('Dicter sur mon ordinateur')).toBeTruthy();
+  });
+
+  it('offers direct mobile dictation without starting until the user taps and only saves final words', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches:true }));
+    renderWorkspace();
+    const button = await screen.findByRole('button', {name:'Dicter'});
+    expect(screen.queryByText('Dicter avec mon téléphone')).toBeNull();
+    expect(recognitions).toHaveLength(0);
+    await userEvent.click(button);
+    const mic = recognitions[0]!;
+    act(() => { mic.onstart?.(); mic.result([['Provisoire', false]]); });
+    expect(textInput().value).toBe('Observations existantes');
+    act(() => { mic.result([['Définitif', true]]); mic.onend?.(); });
+    await userEvent.click(screen.getByText('Sauvegarder'));
+    expect(server.transcript).toBe('Observations existantes Définitif');
+  });
+
+  it('keeps the mobile keyboard available without any active provider', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches:true }));
+    renderWorkspace(undefined, false, unavailable);
+    await userEvent.click(await screen.findByRole('button', { name:'Dicter' }));
+    expect(document.activeElement).toBe(textInput());
+    expect(recognitions).toHaveLength(0);
+  });
+
   it('only reloads a changed revision and keeps local report edits for review', async () => {
     renderWorkspace();
     await screen.findByLabelText('Observations et transcription');
@@ -209,7 +249,7 @@ describe('workspace data safety', () => {
     expect(textInput().value).toContain('Saisie privée');
     auth.locked = false;
     setSession({ ...auth.session });
-    expect(screen.getByRole('button', { name: 'Commencer la dictée' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Dicter sur mon ordinateur' })).toBeTruthy();
     expect(recognitions).toHaveLength(1);
     expect(textInput().value).toContain('Saisie privée');
   });
@@ -222,6 +262,7 @@ describe('workspace data safety', () => {
   ])('keeps manual entry available when capabilities are %o', async (flags) => {
     renderWorkspace(undefined, false, { ...unavailable, ...flags });
     await screen.findByLabelText('Observations et transcription');
+    await userEvent.click(screen.getByText('Dicter sur mon ordinateur'));
     expect(Boolean(screen.queryByRole('button', { name: 'Commencer la dictée' }))).toBe(flags.speech);
     expect(Boolean(screen.queryByRole('button', { name: 'Importer un WAV' }))).toBe(flags.serverSpeech);
     expect(Boolean(screen.queryByRole('button', { name: 'Générer une proposition' }))).toBe(flags.ai);
