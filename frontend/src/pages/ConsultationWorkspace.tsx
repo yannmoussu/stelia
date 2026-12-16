@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useParams } from 'react-router-dom';
 import { patientDisplayName, CONSULTATION_TYPE_LABELS, type Consultation } from '@stelia/contracts';
-import { asText, exportValidatedReport } from '../domain/reportExport';
+import { asText, exportValidatedReport } from '@stelia/contracts/report';
 import { currentProposal, reviewCommand, type ReportDraft } from '../domain/reportDraft';
 import { ReportReview } from '../components/consultation/ReportReview';
 import { useCapabilities } from '../features/capabilities';

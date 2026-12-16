@@ -4,6 +4,9 @@ import {
   CreateConsultationSchema, UpdateConsultationSchema, SaveTranscriptSchema,
   StructureTranscriptSchema, ReviewReportSchema, RevisionSchema,
 } from '@stelia/contracts';
+import { exportValidatedReport } from '@stelia/contracts/report';
+import { AppError, conflict } from '../errors.js';
+import { renderReport } from '../../services/report-pdf.js';
 import type { AuthService } from '../../auth/auth.service.js';
 import type { ConsultationService } from '../../services/consultation.service.js';
 
@@ -23,7 +26,7 @@ export async function consultationRoutes(
   app.addHook('preHandler', async (request) => {
     const creating = request.method === 'POST' && request.routeOptions.url === '/api/consultations';
     // A cookie may have changed in another tab. The header only asserts identity.
-    const user = auth.expectedUser(request, creating);
+    const user = auth.expectedUser(request, creating || request.routeOptions.url?.endsWith('/pdf'));
     request.setDecorator('consultationOwner', user.id);
   });
   const ownerId = (request: Parameters<AuthService['authenticate']>[0]) => request.getDecorator<string>('consultationOwner');
@@ -55,6 +58,19 @@ export async function consultationRoutes(
   app.post<IdRoute>('/api/consultations/:id/review', (request) => {
     const { id } = ParamsSchema.parse(request.params);
     return service.review(ownerId(request), id, ReviewReportSchema.parse(request.body));
+  });
+  app.post<IdRoute>('/api/consultations/:id/pdf', async (request, reply) => {
+    const { id } = ParamsSchema.parse(request.params);
+    const { expectedRevision } = RevisionSchema.parse(request.body);
+    const owner = ownerId(request);
+    const document = await service.get(owner, id);
+    if (document.revision !== expectedRevision) throw conflict();
+    if (!document.validatedReport || document.validatedReport.sourceTranscript !== document.transcript) {
+      throw new AppError(409, 'NO_CURRENT_REPORT', 'Validez le compte rendu pour les observations actuelles avant de télécharger le PDF.');
+    }
+    const body = await renderReport(exportValidatedReport(document));
+    if (service.revision(owner, id) !== expectedRevision) throw conflict();
+    return reply.type('application/pdf').header('Content-Disposition', 'attachment; filename="compte-rendu.pdf"').send(body);
   });
   app.delete<IdRoute>('/api/consultations/:id', async (request, reply) => {
     const { id } = ParamsSchema.parse(request.params);

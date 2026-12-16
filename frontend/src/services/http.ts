@@ -70,6 +70,19 @@ export async function request<T>(path: string, schema: ZodType<T>, options: Requ
     return result.data;
   });
 }
+export function requestPdf(path: string, options: RequestOptions): Promise<Blob> {
+  return withResponse(path, options, async response => {
+    if (!response.ok) return throwResponseError(response);
+    if (response.headers.get('Content-Type')?.split(';')[0] !== 'application/pdf') {
+      throw new ApiError('Le serveur n’a pas retourné de PDF.', response.status, 'INVALID_RESPONSE');
+    }
+    const bytes = await response.arrayBuffer();
+    if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') {
+      throw new ApiError('Le document reçu est invalide.', response.status, 'INVALID_RESPONSE');
+    }
+    return new Blob([bytes], { type:'application/pdf' });
+  });
+}
 export async function requestWithoutResponse(path: string, options: RequestOptions = {}): Promise<void> {
   return withResponse(path, options, async (response) => {
     if (!response.ok) await throwResponseError(response);

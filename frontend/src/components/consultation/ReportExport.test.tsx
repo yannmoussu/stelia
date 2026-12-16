@@ -2,7 +2,7 @@ import { createEmptyMedicalReport, type Consultation } from '@stelia/contracts';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exportValidatedReport } from '../../domain/reportExport';
+import { exportValidatedReport } from '@stelia/contracts/report';
 import { measureConsultation } from '../../features/measure';
 import { consultationFixture, consultationId, secondConsultationId, userId } from '../../test/fixtures';
 import { ReportExport } from './ReportExport';

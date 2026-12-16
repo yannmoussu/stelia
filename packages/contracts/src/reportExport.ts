@@ -1,5 +1,6 @@
-import { CONSULTATION_TYPE_LABELS, patientDisplayName, type Consultation } from '@stelia/contracts';
-import { reportSections } from './reportSections';
+import { CONSULTATION_TYPE_LABELS, patientDisplayName, type Consultation } from './index.js';
+import { reportSections } from './reportSections.js';
+export { reportSections };
 
 const date = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString('fr-FR');
 
@@ -13,7 +14,7 @@ export function exportValidatedReport(consultation: Consultation) {
     `Patient • ${patientDisplayName(patient)}`,
     ...(patient.date_naissance ? [`Date de naissance • ${date(patient.date_naissance)}`] : []),
     `${CONSULTATION_TYPE_LABELS[consultationType]} du ${date(consultationDate)}`,
-    `Version ${report.version} validée le ${new Date(report.reviewedAt).toLocaleString('fr-FR')}`,
+    `Version ${report.version} validée le ${new Date(report.reviewedAt).toLocaleString('fr-FR', { timeZone:'Europe/Paris' })}`,
   ];
   const sections = reportSections(report.data).map(({ label, fields }) => ({
     label,

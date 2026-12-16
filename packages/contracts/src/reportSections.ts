@@ -1,4 +1,4 @@
-import type { MedicalReport } from '@stelia/contracts';
+import type { MedicalReport } from './index.js';
 
 const sectionLabels: Record<keyof MedicalReport, string> = {
   contexte: 'Contexte de la consultation', bilan_sensoriel: 'Bilan sensoriel', bilan_optomoteur: 'Bilan optomoteur', conclusion: 'Conclusion et suivi',

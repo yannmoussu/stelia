@@ -1,6 +1,6 @@
 import { MedicalReportSchema, type MedicalReport } from '@stelia/contracts';
 
-import { reportSections } from '../../domain/reportSections';
+import { reportSections } from '@stelia/contracts/report';
 
 function setValue(value: unknown, path: string[], next: string | null): unknown {
   if (path.length === 0) return next;

@@ -53,6 +53,37 @@ async function create(server: FastifyInstance, headers: { cookie: string }, tran
 }
 
 describe('Same-account devices', () => {
+  it('delivers the current validated PDF to another owner session and rejects stale or unreviewed content', async () => {
+    const server = await app();
+    const desktop = await login(server), phone = await login(server), other = await login(server, 'bob');
+    const { id } = await create(server, desktop, 'privé');
+    const url = '/api/consultations/' + id;
+    const pdf = (expectedRevision: number, headers:Record<string,string> = phone) => server.inject({
+      method:'POST', headers, url:url + '/pdf', payload:{expectedRevision},
+    });
+    expect((await pdf(1)).statusCode).toBe(409);
+    const data = createEmptyMedicalReport();
+    data.conclusion.synthese_clinique = 'Évaluation œil gauche · 5° ≥ 2 Δ.\n'.repeat(100);
+    const reviewed = await server.inject({method:'POST', url:url+'/review', headers:desktop, payload:{ expectedRevision:1, source:'manual', data }});
+    expect(reviewed.statusCode).toBe(200);
+    expect((await pdf(2, {})).statusCode).toBe(401);
+    expect((await pdf(2, other)).statusCode).toBe(404);
+    expect((await pdf(2, {cookie:phone.cookie})).statusCode).toBe(409);
+    expect((await pdf(1)).statusCode).toBe(409);
+    const response = await pdf(2);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers).toMatchObject({ 'content-type':'application/pdf', 'cache-control':'no-store' });
+    expect(response.headers['content-disposition']).toContain('attachment');
+    const content = response.rawPayload.toString('latin1');
+    expect(content.startsWith('%PDF-')).toBe(true);
+    expect(content.match(/\/Type \/Page\b/g)!.length).toBeGreaterThan(1);
+    await server.inject({ method:'POST', url:url+'/transcript', headers:desktop, payload:{ transcript:'Modification', expectedRevision:2 } });
+    expect((await pdf(3)).statusCode).toBe(409);
+    data.conclusion.synthese_clinique = 'Caractère non couvert \u{20000}';
+    await server.inject({method:'POST', url:url+'/review', headers:desktop, payload:{ expectedRevision:3, source:'manual', data }});
+    expect((await pdf(4)).json().error.code).toBe('UNSUPPORTED_GLYPH');
+  });
+
   it('only lets the owner pair a consultation, using an existing second session exactly once', async () => {
     const server = await app();
     const desktop = await login(server);

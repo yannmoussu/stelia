@@ -22,12 +22,16 @@
   "dependencies": {
     "@fastify/cors": "^11.3.0",
     "@stelia/contracts": "0.1.0",
+    "dejavu-fonts-ttf": "^2.37.3",
     "fastify": "^5.12.5",
+    "fontkit": "^3.1.1",
+    "pdfkit": "^0.21.0",
     "stripe": "^23.3.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
+    "@types/pdfkit": "^0.17.7",
     "tsx": "^4.23.12",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11"

@@ -14,6 +14,18 @@ describe('validated HTTP boundary', () => {
     expect(result.patient.nom).toBe('Martin');
     expect(fetch).toHaveBeenCalledWith(`/api/consultations/${result.id}`, expect.objectContaining({ credentials: 'include', signal: expect.any(AbortSignal) }));
   });
+  it('binds a PDF to the exact reviewed revision and rejects a successful HTML response', async () => {
+    const { id } = consultationFixture();
+    const fetch = vi.fn().mockResolvedValueOnce(new Response('<html/>'))
+      .mockResolvedValueOnce(new Response('%PDF-1.3', {headers:{'Content-Type':'application/pdf'}}));
+    vi.stubGlobal('fetch', fetch);
+    const download = () => consultationService.downloadPdf(id, 17, userId, new AbortController().signal);
+    await expect(download()).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+    expect(await download()).toMatchObject({ type:'application/pdf', size:8 });
+    expect(fetch).toHaveBeenLastCalledWith('/api/consultations/' + id + '/pdf', expect.objectContaining({
+      headers:expect.objectContaining({'X-Stelia-User':userId}), method:'POST', body:'{"expectedRevision":17}',
+    }));
+  });
   it('rejects invalid responses instead of passing untyped data to pages', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'invalid', patient: null }))));
     await expect(consultationService.getConsultation(consultationFixture().id, userId)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });

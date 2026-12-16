@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./report": { "types": "./dist/reportExport.d.ts", "import": "./dist/reportExport.js" },
     "./medical-report.schema.json": "./dist/medical-report.schema.json"
   },
   "scripts": {

@@ -2,7 +2,7 @@ import {
   ConsultationSchema, ConsultationPageSchema, SyncVersionSchema,
   type CreateConsultationInput, type UpdateConsultationInput, type SaveTranscriptInput, type ReviewInput,
 } from '@stelia/contracts';
-import { request, requestWithoutResponse } from './http';
+import { request, requestPdf, requestWithoutResponse } from './http';
 
 const consultationPath = (id: string) => `/consultations/${encodeURIComponent(id)}`;
 
@@ -35,6 +35,8 @@ export const consultationService = {
     request(`${consultationPath(id)}/structure`, ConsultationSchema, { ...context(userId, signal), method: 'POST', body: JSON.stringify({ expectedRevision }), timeoutMs: 120_000 }),
   review: (id: string, data: ReviewInput, userId: string, signal?: AbortSignal) =>
     request(`${consultationPath(id)}/review`, ConsultationSchema, { ...context(userId, signal), method: 'POST', body: JSON.stringify(data) }),
+  downloadPdf: (id: string, expectedRevision: number, userId: string, signal: AbortSignal) =>
+    requestPdf(consultationPath(id) + '/pdf', { ...context(userId, signal), method:'POST', body:JSON.stringify({expectedRevision}) }),
   deleteConsultation: (id: string, expectedRevision: number, userId: string, signal?: AbortSignal) =>
     requestWithoutResponse(consultationPath(id), { ...context(userId, signal), method: 'DELETE', body: JSON.stringify({ expectedRevision }) }),
 };

@@ -11,7 +11,7 @@ const faq = [
   ['Puis-je essayer Stelia sans créer de compte ?', 'Oui. La démonstration utilise un exemple fictif directement dans votre navigateur. Elle ne demande ni accès au micro ni inscription.'],
   ['Où vont mes données ?', 'Dans votre espace, les dossiers sont enregistrés sur le serveur de votre instance. La transcription et la rédaction assistée peuvent transmettre le son ou le texte au prestataire configuré. Pendant le pilote, utilisez uniquement des cas fictifs.'],
   ['Est-ce que je garde la main sur le compte rendu ?', 'Oui. Vous pouvez modifier la transcription, corriger la proposition ou rédiger manuellement. Vous décidez quand valider le document. Une modification ultérieure crée une nouvelle version.'],
-  ['Comment récupérer un bilan ?', 'Dans la consultation, ouvrez le compte rendu validé. Copiez le texte ou choisissez l’impression, puis l’enregistrement en PDF si votre appareil le propose.'],
+  ['Comment récupérer un bilan ?', 'Dans la consultation, ouvrez le compte rendu validé. Téléchargez le PDF sur votre téléphone ou votre ordinateur, copiez le texte ou imprimez-le.'],
   ['Que se passe-t-il si j’atteins une limite ?', 'Le service concerné se met en pause jusqu’au renouvellement du quota. Vous pouvez toujours consulter vos dossiers, rédiger manuellement et exporter les bilans validés.'],
 ];
 

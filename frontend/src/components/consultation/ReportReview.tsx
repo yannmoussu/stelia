@@ -87,8 +87,8 @@ export function ReportReview({
       <p className="text-sm text-slate-600 mb-3">Version {validated.version} · {new Date(validated.reviewedAt).toLocaleString('fr-FR')}.{outdated
         ? ' Les observations ont changé. Ce compte rendu reste associé à leur version précédente.'
         : synced ? ' Seul ce compte rendu est inclus dans l’export.' : ' Export disponible après synchronisation.'}</p>
+      {!outdated && synced && <div className="mb-4"><ReportExport key={consultation.revision} userId={userId} consultation={consultation} /></div>}
       <MedicalReportEditor data={validated.data} idPrefix="validated-report" />
-      {!outdated && synced && <ReportExport key={validated.id} userId={userId} consultation={consultation} />}
     </div>}
     {reportHistory.length > 0 && <div className="mt-6 border-t border-slate-200 pt-4">
       <h3 className="font-semibold mb-3">Historique des versions</h3>
