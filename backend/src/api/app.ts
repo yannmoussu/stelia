@@ -14,6 +14,7 @@ import type { ConsultationRepository } from '../repositories/consultation.reposi
 import { SqliteStorage, SqliteConsultationRepository } from '../repositories/sqlite.js';
 import { AppError } from './errors.js';
 import { configureCors } from './plugins/cors.js';
+import { deviceRoutes } from './routes/devices.js';
 import { consultationRoutes } from './routes/consultations.js';
 import { healthRoutes } from './routes/health.js';
 
@@ -130,6 +131,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     });
     const hasPaidService = (features.ai && monthlyGenerations > 0) || (features.serverSpeech && monthlyMinutes > 0);
     registerBilling(app, auth, budget, stripe, pilot, now, hasPaidService);
+    deviceRoutes(app, service, auth, now);
     await app.register(async (scope) => { await consultationRoutes(scope, service, auth); });
     if (options.registerExtras) await options.registerExtras(app, { storage, auth, budget });
     await app.ready();

@@ -52,6 +52,73 @@ async function create(server: FastifyInstance, headers: { cookie: string }, tran
   return ConsultationSchema.parse(response.json());
 }
 
+describe('Same-account devices', () => {
+  it('only lets the owner pair a consultation, using an existing second session exactly once', async () => {
+    const server = await app();
+    const desktop = await login(server);
+    const phone = await login(server);
+    const other = await login(server, 'bob');
+    const consultation = await create(server, desktop, 'confidential transcript');
+    const url = '/api/pairings';
+    const payload = { consultationId: consultation.id };
+    expect((await server.inject({ method:'POST', url, headers:other, payload })).statusCode).toBe(404);
+    const response = await server.inject({ method:'POST', url, headers:desktop, payload });
+    expect(response.statusCode).toBe(201);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const { id, token } = response.json();
+    expect(response.json()).toEqual({ id, token:expect.stringMatching(/^[\w-]{43}$/), expiresIn:120000 });
+    expect(response.body).not.toContain(consultation.id);
+    const claim = (headers: Record<string,string>) =>
+      server.inject({ method:'POST', url:url+'/claim', headers, payload:{ token } });
+    expect((await claim({})).statusCode).toBe(401);
+    expect((await claim({ cookie:phone.cookie })).statusCode).toBe(409);
+    expect((await claim(other)).statusCode).toBe(410);
+    const status = (headers: typeof desktop) => server.inject({ url:url+'/'+id, headers });
+    expect((await status(other)).json()).toEqual({ state:'expired' });
+    expect((await status(desktop)).json()).toEqual({ state:'waiting' });
+    const results = await Promise.all([claim(phone), claim(phone)]);
+    expect(results.map(r => r.statusCode).sort()).toEqual([200,410]);
+    expect(results.find(r => r.statusCode === 200)!.json()).toEqual(payload);
+    expect((await status(desktop)).json()).toEqual({ state:'claimed' });
+  });
+
+  it('revokes replaced, closed, expired and deleted links', async () => {
+    let now = Date.now();
+    const server = await app({ clock: () => new Date(now) });
+    const headers = await login(server);
+    const { id } = await create(server, headers);
+    const issue = async () => (await server.inject({ method:'POST', url:'/api/pairings', headers, payload:{ consultationId:id } })).json();
+    const claim = async (token:string) => (await server.inject({ method:'POST', url:'/api/pairings/claim', headers, payload:{ token } })).statusCode;
+    const first = await issue(), second = await issue();
+    expect(await claim(first.token)).toBe(410);
+    await server.inject({ method:'DELETE', url:'/api/pairings/'+second.id, headers });
+    expect(await claim(second.token)).toBe(410);
+    const third = await issue();
+    now += 120000;
+    expect(await claim(third.token)).toBe(410);
+    const fourth = await issue();
+    await server.inject({ method:'DELETE', url:'/api/consultations/'+id, headers, payload:{ expectedRevision:1 } });
+    expect(await claim(fourth.token)).toBe(404);
+  });
+
+  it('detects writes and deletions at a constant timestamp without returning any clinical content', async () => {
+    const server = await app({ clock: () => new Date('2026-01-01') });
+    const desktop = await login(server), phone = await login(server), other = await login(server, 'bob');
+    const sync = (headers: typeof desktop, suffix = '') => server.inject({ url:'/api/sync'+suffix, headers });
+    expect((await sync(desktop)).json()).toEqual({ revision:0 });
+    const { id } = await create(server, phone);
+    expect((await sync(desktop)).json()).toEqual({ revision:1 });
+    expect((await sync(other,'/'+id)).statusCode).toBe(404);
+    await server.inject({ method:'POST', url:'/api/consultations/'+id+'/transcript', headers:phone, payload:{ transcript:'Test', expectedRevision:1 } });
+    expect((await sync(desktop,'/'+id)).json()).toEqual({ revision:2 });
+    expect((await sync(desktop)).json()).toEqual({ revision:2 });
+    await server.inject({ method:'DELETE', url:'/api/consultations/'+id, headers:phone, payload:{ expectedRevision:2 } });
+    expect((await sync(desktop)).json()).toEqual({ revision:3 });
+    expect((await sync(other)).json()).toEqual({ revision:0 });
+    expect((await sync(desktop,'/'+id)).statusCode).toBe(404);
+  });
+});
+
 describe('Authentication and actual application factory', () => {
   it('keeps health public and requires authentication for consultations', async () => {
     const server = await app();

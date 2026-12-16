@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+// A QR code carries only a short-lived rendezvous token, never a session or a patient identifier.
+export const PairingTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const PairingTargetSchema = z.strictObject({ consultationId: z.uuid() });
+export const PairingClaimSchema = z.strictObject({ token: PairingTokenSchema });
+export const PairingSchema = PairingClaimSchema.extend({ id: z.uuid(), expiresIn: z.int().positive() });
+export const PairingStateSchema = z.strictObject({ state: z.enum(['waiting', 'claimed', 'expired']) });
+export const SyncVersionSchema = z.strictObject({ revision: z.int().nonnegative() });
+export type Pairing = z.infer<typeof PairingSchema>;
+
 export const CapabilitiesSchema = z.strictObject({
   ai: z.boolean(), speech: z.boolean(), serverSpeech: z.boolean(),
   priceCents: z.number().int().positive(),

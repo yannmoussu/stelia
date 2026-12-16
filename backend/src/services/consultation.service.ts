@@ -51,6 +51,13 @@ export class ConsultationService {
     return document;
   }
 
+  revision(ownerId: string, id?: string): number {
+    if (!id) return this.repository.listRevision(ownerId);
+    const revision = this.repository.revision(ownerId, id);
+    if (revision === null) throw notFound();
+    return revision;
+  }
+
   async list(ownerId: string, limit?: number, cursor?: string) {
     if (!limit && !cursor) return this.repository.summaries(ownerId);
     const size = limit ?? 30;

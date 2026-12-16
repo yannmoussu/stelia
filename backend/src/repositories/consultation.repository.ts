@@ -11,6 +11,8 @@ export type ListPosition = Pick<ConsultationSummary, 'updatedAt' | 'id'>;
 export interface ConsultationRepository {
   create(ownerId: string, consultation: Consultation): Promise<Consultation>;
   findById(ownerId: string, id: string): Promise<Consultation | null>;
+  revision(ownerId: string, id: string): number | null;
+  listRevision(ownerId: string): number;
   summaries(ownerId: string, limit?: number, before?: ListPosition): Promise<ConsultationSummary[]>;
   replace(ownerId: string, id: string, expectedRevision: number, consultation: Consultation): Promise<MutationResult>;
   delete(ownerId: string, id: string, expectedRevision: number): Promise<DeleteResult>;

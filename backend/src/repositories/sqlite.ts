@@ -43,7 +43,32 @@ export class SqliteStorage {
 }
 
 export class SqliteConsultationRepository implements ConsultationRepository {
-  constructor(private readonly storage: SqliteStorage) {}
+  constructor(private readonly storage: SqliteStorage) {
+    // Update the owner's list counter in the same transaction as the document.
+    // It also catches deletions and simultaneous edits with the same timestamp.
+    const db = storage.database;
+    db.exec(`CREATE TABLE IF NOT EXISTS consultation_changes (
+      owner_id TEXT PRIMARY KEY, revision INTEGER NOT NULL
+    ) STRICT;`);
+    for (const action of ['INSERT', 'UPDATE', 'DELETE']) {
+      const row = action === 'DELETE' ? 'OLD' : 'NEW';
+      db.exec(`CREATE TRIGGER IF NOT EXISTS consultation_changes_${action}
+        AFTER ${action} ON consultations BEGIN
+          INSERT INTO consultation_changes(owner_id,revision) VALUES (${row}.owner_id,1)
+          ON CONFLICT(owner_id) DO UPDATE SET revision=revision+1;
+        END;`);
+    }
+  }
+
+  revision(ownerId: string, id: string) {
+    const row = this.storage.database.prepare('SELECT revision FROM consultations WHERE owner_id=? AND id=?').get(ownerId,id);
+    return row ? Number(row.revision) : null;
+  }
+
+  listRevision(ownerId: string) {
+    const row = this.storage.database.prepare('SELECT revision FROM consultation_changes WHERE owner_id=?').get(ownerId);
+    return Number(row?.revision ?? 0);
+  }
 
   async create(ownerId: string, consultation: Consultation): Promise<Consultation> {
     const document = ConsultationSchema.parse(consultation);
