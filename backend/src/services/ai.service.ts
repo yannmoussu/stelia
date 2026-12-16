@@ -1,4 +1,5 @@
 import { medicalReportJsonSchema } from '@stelia/contracts';
+import { requestAIJson } from './ai-http.js';
 import { AppError } from '../api/errors.js';
 
 export interface AIService {
@@ -34,42 +35,10 @@ export class HttpAIService implements AIService {
     this.provider = url.hostname;
   }
   async structureTranscript(transcript: string, operationId?: string): Promise<unknown> {
-    try {
-      const response = await fetch(this.endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}`, ...(operationId && { 'Idempotency-Key': operationId }) },
-        body: JSON.stringify({ transcript, model: this.model, schema: medicalReportJsonSchema }),
-        signal: AbortSignal.timeout(this.timeoutMs),
-        redirect: 'error',
-      });
-      if (!response.ok) throw new AppError(502, 'AI_UNAVAILABLE', 'Le service IA n’a pas pu générer la proposition.');
-      if (!response.body) throw new AppError(502, 'AI_INVALID_RESPONSE', 'Le service IA a retourné une réponse vide.');
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let text = '';
-      let bytes = 0;
-      try {
-        while (true) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          bytes += chunk.value.byteLength;
-          if (bytes > 1_000_000) {
-            await reader.cancel();
-            throw new AppError(502, 'AI_INVALID_RESPONSE', 'La réponse IA est trop volumineuse.');
-          }
-          text += decoder.decode(chunk.value, { stream: true });
-        }
-        text += decoder.decode();
-      } finally {
-        reader.releaseLock();
-      }
-      return JSON.parse(text) as unknown;
-    } catch (error) {
-      if (error instanceof AppError) throw error;
-      if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-        throw new AppError(504, 'AI_TIMEOUT', 'Le service IA a dépassé le délai autorisé.');
-      }
-      throw new AppError(502, 'AI_UNAVAILABLE', 'Le service IA est indisponible ou a retourné une réponse invalide.');
-    }
+    return requestAIJson(this.endpoint, {
+      headers: { Authorization: `Bearer ${this.apiKey}`, ...(operationId && { 'Idempotency-Key': operationId }) },
+      body: { transcript, model: this.model, schema: medicalReportJsonSchema },
+      timeoutMs: this.timeoutMs,
+    });
   }
 }
