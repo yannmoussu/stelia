@@ -88,7 +88,10 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, localDev = fals
     if (audio) transcription = {endpoint,key,model};
   }
   const speech = enabled('STELIA_BROWSER_SPEECH');
-  assertSetting(!speech || local, 'La dictée via le navigateur est réservée au développement local.');
+  const privatePilot = production && pilotMode && !registrationOpen && users.length > 0 &&
+    origins.length === 1 && origins[0]?.startsWith('https://');
+  assertSetting(!speech || local || privatePilot,
+    'La dictée via le navigateur nécessite un développement local ou un pilote privé en HTTPS.');
   const publicFeatures = {speech: speech && !transcription, serverSpeech: !!transcription, ai, priceCents};
   return {
     users, host, port:numberSetting('PORT',3000,1,65535), origins, secureCookies,
